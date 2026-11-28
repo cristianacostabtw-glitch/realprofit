@@ -8900,7 +8900,7 @@ def pf_recompras():
 @app.get("/pf-version")
 def pf_version():
     """Marcador de versión (sin login) para confirmar que el deploy está fresco."""
-    return jsonify({"ok": True, "v": "2026-11-27-pixelcp3"})
+    return jsonify({"ok": True, "v": "2026-11-28-surfeo-ars"})
 
 
 _KPI_DBG = {}
@@ -43963,7 +43963,8 @@ SURF_SLOTS = ("11:00", "12:30", "14:00", "15:30", "17:00", "18:30", "20:00", "21
 SURF_RESET = "22:30"
 SURF_VENTANA_MIN = 80                 # una revision atrasada (reinicio) todavia corre hasta 80 min despues
 SURF_CUENTAS_DEF = ["cp1", "cp3", "cp4", "cp5", "cp6", "cp7", "cp8", "cp9", "cp12"]   # NoxaLab
-SURF_CFG_DEF = {"cpa_sube": 12.0, "roas_min": 3.0, "roas_2": 4.0, "suba_2": 20, "suba_3": 40,
+SURF_CFG_DEF = {"usd_ars": 1825.0, "agencia": {"cp3": 10},     # cuentas en PESOS: cortes convertidos (dolar real de pauta)
+                "cpa_sube": 12.0, "roas_min": 3.0, "roas_2": 4.0, "suba_2": 20, "suba_3": 40,
                 "tramos": [[14.5, 17.0, 15], [17.0, 20.0, 20], [20.0, 1e9, 30]]}
 _SURF_COMPRA = ("omni_purchase", "purchase", "offsite_conversion.fb_pixel_purchase")
 
@@ -44154,9 +44155,17 @@ def _surf_correr(slot, forzar=False):
             except Exception as ex:
                 res.append({"cuenta": key, "error": str(ex)[:160]})
                 continue
-            if moneda != "USD":
+            if moneda not in ("USD", "ARS"):
                 res.append({"cuenta": key, "nombre": nom, "error": "cuenta en %s: no se surfea" % moneda})
                 continue
+            if moneda == "ARS":
+                # 28-11 (Cristian, "CP pesos y eso"): mismos cortes que en USD, pasando el gasto y el
+                # valor a dolares con el dolar real de pauta. La agencia (CP3 +10%) suma al gasto.
+                _tc = float(c.get("usd_ars") or 1825.0)
+                _ag = 1.0 + float((c.get("agencia") or {}).get(key, 0) or 0) / 100.0
+                for e in ents:
+                    e["gasto"] = e["gasto"] * _ag / _tc
+                    e["valor"] = e["valor"] / _tc
             for e in ents:
                 if e["id"] in excl:
                     continue
@@ -44178,7 +44187,7 @@ def _surf_correr(slot, forzar=False):
                         "roas": round(e["valor"] / e["gasto"], 2) if e["gasto"] > 0 else 0,
                         "cpa": round(e["gasto"] / e["compras"], 2) if e["compras"] > 0 else None,
                         "de": st["cur"] / 100.0, "a": (nuevo / 100.0) if nuevo else None,
-                        "motivo": motivo, "modo": modo}
+                        "motivo": motivo, "modo": modo, "moneda": moneda}
                 if nuevo and nuevo != st["cur"]:
                     if modo == "real":
                         try:
