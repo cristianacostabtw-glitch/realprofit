@@ -8900,7 +8900,7 @@ def pf_recompras():
 @app.get("/pf-version")
 def pf_version():
     """Marcador de versión (sin login) para confirmar que el deploy está fresco."""
-    return jsonify({"ok": True, "v": "2026-11-28-surfeo-ars"})
+    return jsonify({"ok": True, "v": "2026-11-28-ctas-auto"})
 
 
 _KPI_DBG = {}
@@ -20874,6 +20874,36 @@ def _ads_cp_baja(email, acc) -> str:
     return str((_ads_cp_cfg(email).get(str(acc)) or {}).get("baja_desde") or "")[:10]
 
 
+_META_AUTO_NO = {"964010428983612", "1134833092375782", "3402562649948484", "2187629285164060"}   # VA1, farmalab, read-only
+_META_AUTO = {"t": 0.0, "k": "", "ids": []}
+
+
+def _meta_auto_cuentas(token) -> list:
+    """28-11 (Cristian: "ya tendrian que salir solas"): cuentas publicitarias ACTIVAS a las que el
+    usuario del sistema de RealProfit tiene acceso. Una cuenta nueva aparece sola apenas se le da
+    acceso a RealProfit. Las de otras marcas conocidas (_META_AUTO_NO, solo_para) quedan afuera."""
+    import time as _t
+    if not token:
+        return []
+    if _META_AUTO["k"] == token[-12:] and _t.time() - _META_AUTO["t"] < 1800:
+        return list(_META_AUTO["ids"])
+    ids = []
+    try:
+        j = requests.get("https://graph.facebook.com/%s/me/adaccounts" % META_API,
+                         params={"fields": "account_id,account_status", "limit": 200,
+                                 "access_token": token}, timeout=20).json()
+        otras = {str(v.get("ad_account")) for v in _ADS_CUENTAS.values() if v.get("solo_para")}
+        for a in (j.get("data") or []):
+            aid = str(a.get("account_id") or "")
+            if aid and aid not in _META_AUTO_NO and aid not in otras and int(a.get("account_status") or 0) in (1, 3, 9):
+                ids.append(aid)
+        if j.get("data") is not None:
+            _META_AUTO.update({"t": _t.time(), "k": token[-12:], "ids": ids})
+    except Exception:
+        return list(_META_AUTO["ids"])
+    return ids
+
+
 def _meta_ctx(email) -> dict:
     """Token y cuentas de Meta que suman en ESTA cuenta de RealProfit: la principal + las extra de
     META_ACTS_EXTRA mapeadas a esa principal + la asignada por META_CUENTAS_ASIGNADAS."""
@@ -20910,6 +20940,10 @@ def _meta_ctx(email) -> dict:
         ex = str(ex).replace("act_", "").strip()
         if ex and ex not in cuentas:
             cuentas.append(ex)
+    if token and primaria and primaria == str(_os.getenv("META_OWNER_ACT") or "").replace("act_", "").strip():
+        for ex in _meta_auto_cuentas(token):           # cuentas nuevas con acceso de RealProfit
+            if ex not in cuentas:
+                cuentas.append(ex)
     return {"token": token, "cuentas": cuentas if token else [], "es_owner": es_owner, "asig": asig}
 
 
@@ -22314,6 +22348,40 @@ _ADS_CUENTAS = {
     "cp4": {
         "portfolio": "CP1",
         "nombre": "CP4", "ad_account": "1572962990768035", "token_env": "META_TOKEN",
+        "page": "1175786222292931", "pixel": "1592535622574011", "ig": "17841415440483313",  # IG @noxalab.ar (misma tienda y mismo portfolio CP1)
+        "landing": "https://noxalab-arg.myshopify.com/products/noxalab",
+        "titulo": "+10.000 Hombres Usan NoxaLab 💪", "subtitulo": "Ultimas unidades", "presupuesto": 35,
+        "copy": ("⚡ ¿Sentís que el cuerpo ya no responde como antes?\n\n"
+                 "Si venís buscando:\n\n"
+                 "\U0001f525 Recuperar tu energía y llegar a la noche con ganas\n"
+                 "\U0001f4aa Sentirte más fuerte y seguro de vos mismo\n"
+                 "❤️ Apoyar una mejor circulación y vitalidad masculina\n\n"
+                 "...no sos el único.\n\n"
+                 "Miles de hombres ya están sumando NoxaLab a su rutina diaria.\n"
+                 "Solo 1 scoop al día, disuelto en agua.\n"
+                 "Fórmula en polvo con 7 activos y NAD+ liposomal.\n\n"
+                 "\U0001f447 Tocá \"Comprar Ahora\" y descubrí por qué."),
+    },
+    "cp13": {
+        "portfolio": "CP1",
+        "nombre": "1", "ad_account": "2443789189485240", "token_env": "META_TOKEN",
+        "page": "1175786222292931", "pixel": "1592535622574011", "ig": "17841415440483313",  # IG @noxalab.ar (misma tienda y mismo portfolio CP1)
+        "landing": "https://noxalab-arg.myshopify.com/products/noxalab",
+        "titulo": "+10.000 Hombres Usan NoxaLab 💪", "subtitulo": "Ultimas unidades", "presupuesto": 35,
+        "copy": ("⚡ ¿Sentís que el cuerpo ya no responde como antes?\n\n"
+                 "Si venís buscando:\n\n"
+                 "\U0001f525 Recuperar tu energía y llegar a la noche con ganas\n"
+                 "\U0001f4aa Sentirte más fuerte y seguro de vos mismo\n"
+                 "❤️ Apoyar una mejor circulación y vitalidad masculina\n\n"
+                 "...no sos el único.\n\n"
+                 "Miles de hombres ya están sumando NoxaLab a su rutina diaria.\n"
+                 "Solo 1 scoop al día, disuelto en agua.\n"
+                 "Fórmula en polvo con 7 activos y NAD+ liposomal.\n\n"
+                 "\U0001f447 Tocá \"Comprar Ahora\" y descubrí por qué."),
+    },
+    "cp14": {
+        "portfolio": "CP1",
+        "nombre": "2", "ad_account": "1801855024257299", "token_env": "META_TOKEN",
         "page": "1175786222292931", "pixel": "1592535622574011", "ig": "17841415440483313",  # IG @noxalab.ar (misma tienda y mismo portfolio CP1)
         "landing": "https://noxalab-arg.myshopify.com/products/noxalab",
         "titulo": "+10.000 Hombres Usan NoxaLab 💪", "subtitulo": "Ultimas unidades", "presupuesto": 35,
@@ -43962,7 +44030,7 @@ SURF_HIST = DATA_DIR / "surfeo_historial.jsonl"     # TODO lo que hizo el surfeo
 SURF_SLOTS = ("11:00", "12:30", "14:00", "15:30", "17:00", "18:30", "20:00", "21:30")
 SURF_RESET = "22:30"
 SURF_VENTANA_MIN = 80                 # una revision atrasada (reinicio) todavia corre hasta 80 min despues
-SURF_CUENTAS_DEF = ["cp1", "cp3", "cp4", "cp5", "cp6", "cp7", "cp8", "cp9", "cp12"]   # NoxaLab
+SURF_CUENTAS_DEF = ["cp1", "cp3", "cp4", "cp5", "cp6", "cp7", "cp8", "cp9", "cp12", "cp13", "cp14"]   # NoxaLab
 SURF_CFG_DEF = {"usd_ars": 1825.0, "agencia": {"cp3": 10},     # cuentas en PESOS: cortes convertidos (dolar real de pauta)
                 "cpa_sube": 12.0, "roas_min": 3.0, "roas_2": 4.0, "suba_2": 20, "suba_3": 40,
                 "tramos": [[14.5, 17.0, 15], [17.0, 20.0, 20], [20.0, 1e9, 30]]}
@@ -44037,9 +44105,13 @@ def _surf_get(url, params):
 def _surf_entidades(key):
     """[{id,nombre,tipo,budget(centavos),compras,valor,gasto}] de UNA cuenta: CBO activas con presupuesto
     diario y conjuntos ABO activos con presupuesto diario propio, con los numeros de HOY."""
-    cfg = _ADS_CUENTAS.get(key) or {}
-    acct = cfg.get("ad_account")
-    tok = _ads_token_para_cuenta(key)
+    if str(key).startswith("act:"):                  # cuenta que aparecio sola (_meta_auto_cuentas)
+        acct = str(key)[4:]
+        tok = _os.getenv("META_OWNER_TOKEN") or _os.getenv("META_TOKEN") or ""
+    else:
+        cfg = _ADS_CUENTAS.get(key) or {}
+        acct = cfg.get("ad_account")
+        tok = _ads_token_para_cuenta(key)
     if not acct or not tok:
         raise RuntimeError("sin token con permiso")
     base = "%s/act_%s" % (_ADS_API, acct)
@@ -44149,7 +44221,15 @@ def _surf_correr(slot, forzar=False):
         c = _surf_conf(d)
         excl = set(d.get("excluir") or [])
         res = []
-        for key in (d.get("cuentas") or SURF_CUENTAS_DEF):
+        _lista = list(d.get("cuentas") or SURF_CUENTAS_DEF)
+        try:
+            _ya = {str((_ADS_CUENTAS.get(k) or {}).get("ad_account")) for k in _lista}
+            for _aid in _meta_auto_cuentas(_os.getenv("META_OWNER_TOKEN") or ""):
+                if _aid not in _ya and _aid not in META_ACTS_FUERA_DESDE:
+                    _lista.append("act:" + _aid)
+        except Exception:
+            pass
+        for key in _lista:
             try:
                 moneda, nom, tok, ents = _surf_entidades(key)
             except Exception as ex:
