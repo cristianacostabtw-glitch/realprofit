@@ -6086,9 +6086,12 @@ _SOLO_DASH = r"""
  window.rpaDupLanzar=function(){
   if(!DUP_OK||DUP_CORRE)return;
   DUP_CORRE=true; var go=$('rpa-dgo'),pr=$('rpa-dprog'),bar=$('rpa-dbar'),msg=$('rpa-dmsg');
-  go.disabled=true; go.textContent='Duplicando…'; pr.style.display='block'; msg.style.color='#c4b5fd'; msg.textContent='Arrancando…'; bar.style.width='3%';
-  var fin=function(color,txt){DUP_CORRE=false;msg.style.color=color;msg.textContent=txt;go.textContent='🚀 Duplicar campaña';rpaDupChk();};
+  go.disabled=true; go.textContent='Duplicando…';
+  var _dt=($('rpa-dnom').value||'Campaña')+' → '+(($('rpa-ddest').options[$('rpa-ddest').selectedIndex]||{}).textContent||'')+' · '+new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
+  var T0=rpaTarjeta(pr,_dt); bar=T0.bar; msg=T0.msg;
+  var fin=function(color,txt){msg.style.color=color;msg.textContent=txt;};
   fetch('/pf-ads-duplicar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origen:$('rpa-dorig').value,campana:$('rpa-dcamp').value,destino:$('rpa-ddest').value,cotizacion:$('rpa-dcotiz').value,con_post:DUP_POST,fecha:$('rpa-dfecha').value,hora:$('rpa-dhora').value,nombre:$('rpa-dnom').value})}).then(function(r){return r.json();}).then(function(j){
+   DUP_CORRE=false; go.textContent='🚀 Duplicar otra (esta sigue abajo)'; rpaDupChk();
    if(!j||!j.ok){fin('#fb7185',(j&&j.msg)||'error');return;}
    var poll=setInterval(function(){
     fetch('/pf-ads-progreso?job='+j.job).then(function(r){return r.json();}).then(function(p){
@@ -6098,7 +6101,21 @@ _SOLO_DASH = r"""
      if(p.listo){clearInterval(poll);if(p.error){fin('#fb7185',p.error);}else{bar.style.width='100%';fin('#34d399',p.msg);}}
     }).catch(function(){});
    },1200);
-  }).catch(function(){fin('#fb7185','Error de conexión: fijate en Meta antes de reintentar.');});};
+  }).catch(function(){DUP_CORRE=false;go.textContent='🚀 Duplicar campaña';rpaDupChk();fin('#fb7185','Error de conexión: fijate en Meta antes de reintentar.');});};
+ // 29-11 (Cristian): "que se pueda subir mas de una campaña al mismo tiempo". El server ya corre
+ // un job por lanzamiento; la pantalla bloqueaba el boton y tenia UNA sola barra. Ahora cada
+ // lanzamiento aceptado tiene su tarjeta y el boton queda libre para el siguiente.
+ function rpaTarjeta(prEl,titulo){
+  var w=document.getElementById(prEl.id+'-lista');
+  if(!w){w=document.createElement('div');w.id=prEl.id+'-lista';w.style.marginTop='10px';prEl.parentNode.insertBefore(w,prEl.nextSibling);}
+  var c=document.createElement('div');
+  c.style.cssText='border:1px solid #2a2f45;border-radius:10px;padding:10px 12px;margin:8px 0;background:#11152a';
+  c.innerHTML='<div style="font-size:12px;font-weight:700;color:#c4b5fd;margin-bottom:6px"></div>'+
+   '<div style="height:6px;background:#1f2438;border-radius:6px;overflow:hidden"><div style="height:100%;width:3%;background:#8b5cf6;transition:width .4s"></div></div>'+
+   '<div style="font-size:12px;color:#c4b5fd;margin-top:6px;line-height:1.5">Arrancando…</div>';
+  c.firstChild.textContent=titulo; w.insertBefore(c,w.firstChild);
+  return {bar:c.children[1].firstChild,msg:c.children[2]};
+ }
  window.rpaLanzar=function(){
   if(MODO=='escala'){ if(!rpaPostIds().length){alert('Pegá al menos una publicación (post ID) para escalar.');return;} }
   else if(VIDS<1){alert('Primero cargá tus videos (Drive o Mis archivos).');return;}
@@ -6117,9 +6134,13 @@ _SOLO_DASH = r"""
     body.presupuestos=_pp;
     if(_pp[_ks[0]]) body.presupuesto=_pp[_ks[0]];
   }
-  var go=$('rpa-go');go.disabled=true;go.textContent='Lanzando…';var pr=$('rpa-prog'),bar=$('rpa-bar'),msg=$('rpa-msg');pr.style.display='block';
+  var go=$('rpa-go');go.disabled=true;go.textContent='Lanzando…';var pr=$('rpa-prog'),bar=$('rpa-bar'),msg=$('rpa-msg');
+  var _titulo=(($('rpa-rcmp')||{}).textContent||'Campaña')+' · '+_ks.map(function(k){var o=$('rpa-cuenta')&&[].slice.call($('rpa-cuenta').options).filter(function(x){return x.value==k;})[0];return o?o.textContent:k;}).join(' + ')+' · '+new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
   fetch('/pf-ads-lanzar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json();}).then(function(j){
-   if(!j||!j.ok){msg.style.color='#fb7185';msg.textContent=(j&&j.msg)||'error';go.disabled=false;go.textContent='🚀 Lanzar campaña';return;}
+   if(!j||!j.ok){pr.style.display='block';msg.style.color='#fb7185';msg.textContent=(j&&j.msg)||'error';go.disabled=false;go.textContent='🚀 Lanzar campaña';return;}
+   pr.style.display='none';
+   var T=rpaTarjeta(pr,_titulo); bar=T.bar; msg=T.msg;
+   go.disabled=false; go.textContent='🚀 Lanzar otra (esta sigue abajo)';
    // Con varias cuentas el server devuelve UN job por cuenta: los sigo a todos y muestro una
    // linea por cuenta. Termina cuando terminaron todos (o quedo alguna con error, que se ve cual).
    var jobs=(j.jobs&&j.jobs.length)?j.jobs:[{job:j.job,nombre:''}];
@@ -6144,11 +6165,10 @@ _SOLO_DASH = r"""
       if(listos>=jobs.length){
         clearInterval(poll); bar.style.width='100%';
         msg.style.color=errs?'#fb7185':'#34d399';
-        go.disabled=false; go.textContent='🚀 Lanzar otra';
       }
     });
    },900);
-  }).catch(function(){msg.style.color='#fb7185';msg.textContent='error de conexión';go.disabled=false;go.textContent='🚀 Lanzar campaña';});};
+  }).catch(function(){pr.style.display='block';msg.style.color='#fb7185';msg.textContent='error de conexión: fijate en Meta antes de reintentar';go.disabled=false;go.textContent='🚀 Lanzar campaña';});};
 })();
 </script>
 """
@@ -8900,7 +8920,7 @@ def pf_recompras():
 @app.get("/pf-version")
 def pf_version():
     """Marcador de versión (sin login) para confirmar que el deploy está fresco."""
-    return jsonify({"ok": True, "v": "2026-11-28-ctas-auto"})
+    return jsonify({"ok": True, "v": "2026-11-29-ads-multi"})
 
 
 _KPI_DBG = {}
@@ -24083,6 +24103,51 @@ def _sin_reciclar_off():
                 pass
 
 
+_ADS_UP_SLOTS = 2      # subidas a Meta a la vez EN TOTAL (todos los lanzamientos, los 2 workers): memoria
+
+
+def _ads_turno_subida(st=None, job=None):
+    """29-11: con varios lanzamientos a la vez cada uno subia 2 videos en paralelo y la RAM (512 MB)
+    no alcanza (ya paso con 6: OOM). Turno por archivo-candado: maximo _ADS_UP_SLOTS en total."""
+    import fcntl as _fc, time as _tt
+    _aviso = False
+    while True:
+        for i in range(_ADS_UP_SLOTS):
+            f = open(DATA_DIR / ("ads_up_slot%d.lock" % i), "a+")
+            try:
+                _fc.flock(f.fileno(), _fc.LOCK_EX | _fc.LOCK_NB)
+                return f
+            except OSError:
+                f.close()
+        if st is not None and not _aviso:
+            _aviso = True
+            try:
+                st["msg"] = "Esperando turno para subir (hay otra campaña subiendo)…"
+                _job_put(job, st)
+            except Exception:
+                pass
+        _tt.sleep(1.5)
+
+
+def _ads_up_uso(up_id, delta):
+    """Cuantos lanzamientos estan usando esa subida de 'Mis archivos' (entre los 2 workers)."""
+    import fcntl as _fc
+    p = DATA_DIR / "ads_up_uso.json"
+    with open(DATA_DIR / "ads_up_uso.lock", "a+") as lk:
+        _fc.flock(lk.fileno(), _fc.LOCK_EX)
+        try:
+            d = _json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            d = {}
+        n = max(0, int(d.get(up_id) or 0) + delta)
+        if n:
+            d[up_id] = n
+        else:
+            d.pop(up_id, None)
+        p.write_text(_json.dumps(d), encoding="utf-8")
+        return n
+
+
 def _ads_run_sin_reciclar(job, params):
     try:
         _ads_run(job, params)
@@ -24198,9 +24263,25 @@ def _ads_run(job, params):
                 updir = _ads_up_dir(up_id)
                 # "_parte_*" = un video grande que quedó a medio subir (pedazos): no se manda a Meta
                 rutas = sorted(_os.path.join(updir, f) for f in _os.listdir(updir)
-                               if not f.startswith("_parte_")) if (updir and _os.path.isdir(updir)) else []
+                               if not f.startswith("_parte_") and _os.path.isfile(_os.path.join(updir, f))
+                               ) if (updir and _os.path.isdir(updir)) else []
                 if not rutas:
                     raise RuntimeError("no encontré los videos que subiste (probá subirlos de nuevo)")
+                # 29-11: varios lanzamientos (o varias cuentas) con los MISMOS videos: cada uno trabaja
+                # sobre su copia (hardlink, no ocupa disco) y los originales se borran al terminar el ultimo.
+                _jd = _os.path.join(updir, "_job_" + job)
+                _os.makedirs(_jd, exist_ok=True)
+                _cop = []
+                for _r in rutas:
+                    _dst = _os.path.join(_jd, _os.path.basename(_r))
+                    try:
+                        _os.link(_r, _dst)
+                    except Exception:
+                        shutil.copy2(_r, _dst)
+                    _cop.append(_dst)
+                rutas = _cop
+                _ads_up_uso(up_id, +1)
+                params["_up_en_uso"] = (up_id, updir, _jd)
             else:
                 st["msg"] = "Bajando videos de Drive…"; _job_put(job, st)
                 def _prog_drive(k, t):
@@ -24224,12 +24305,16 @@ def _ads_run(job, params):
 
             def _prep(idx, ruta):
                 _ads_local.token = _tok_prep                   # propagar el token a este thread (subir video a la cuenta correcta)
-                if _ads_es_imagen(ruta):
-                    medio = {"kind": "image", "image_hash": _ads_subir_imagen(acct, ruta)}
-                else:
-                    vid = _ads_subir_video(acct, ruta)
-                    # la miniatura se saca al CREAR el anuncio (no acá) para no frenar la subida
-                    medio = {"kind": "video", "video_id": vid, "thumb": None}
+                _turno = _ads_turno_subida(st, job)
+                try:
+                    if _ads_es_imagen(ruta):
+                        medio = {"kind": "image", "image_hash": _ads_subir_imagen(acct, ruta)}
+                    else:
+                        vid = _ads_subir_video(acct, ruta)
+                        # la miniatura se saca al CREAR el anuncio (no acá) para no frenar la subida
+                        medio = {"kind": "video", "video_id": vid, "thumb": None}
+                finally:
+                    _turno.close()
                 try:
                     _os.remove(ruta)      # ya está en Meta: liberar el archivo local enseguida
                 except Exception:
@@ -24439,6 +24524,17 @@ def _ads_run(job, params):
             shutil.rmtree(tmp, ignore_errors=True)
         except Exception:
             pass
+        _uu = params.get("_up_en_uso")
+        if _uu:
+            try:
+                shutil.rmtree(_uu[2], ignore_errors=True)
+                if _ads_up_uso(_uu[0], -1) == 0:
+                    for _f in _os.listdir(_uu[1]):
+                        _pf = _os.path.join(_uu[1], _f)
+                        if _os.path.isfile(_pf) and not _f.startswith("_parte_"):
+                            _os.remove(_pf)
+            except Exception:
+                pass
 
 
 def _ads_cuenta_visible(cfg) -> bool:
