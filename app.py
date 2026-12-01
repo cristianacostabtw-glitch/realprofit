@@ -14282,12 +14282,33 @@ _MELI_ETQ_PAL_RE = re.compile(r"^[A-Z0-9ÁÉÍÓÚÜÑ][A-Z0-9ÁÉÍÓÚÜÑ .\-
 _MELI_ETQ_CLAVE_RE = re.compile(r"^[A-Z]{3}\d{1,20}(#\d{1,20})?$")
 
 
-def _meli_etq_pal_limpia(p):
-    """'  frasco ' -> 'FRASCO'. '' si viene vacia. None si trae algo que no se puede estampar
-    (el '+' separa productos en la hoja PARA EMPAQUETAR, no puede ir dentro de la palabra)."""
+_MELI_ETQ_COMBO_RE = re.compile(r"^(?:X?\s*(\d{1,2})\s*(?:X\b)?\s*)?([A-ZÁÉÍÓÚÜÑ][A-Z0-9ÁÉÍÓÚÜÑ .\-/]{0,23})$")
+
+
+def _meli_etq_pal_limpia(p, combo=False):
+    """'  frasco ' -> 'FRASCO'. '' si viene vacia. None si trae algo que no se puede estampar.
+    combo=True (SOLO palabra de una publicacion, 01-12-2026): un kit de varios productos se
+    escribe con '+' ('POTE + CAPSULA', '2 POTE + 1 CAPSULA') y se guarda normalizado
+    '1 POTE + 1 CAPSULA' = lo que trae UNA venta. Cada producto se multiplica despues por las
+    unidades vendidas: 3 ventas -> 'X3 POTES + X3 CAPSULAS' (nunca 'X3 POTE + CAPSULA',
+    que no se entiende si son 3 capsulas o 1)."""
     s = re.sub(r"\s+", " ", str(p or "")).strip().upper()
     if not s:
         return ""
+    if combo and "+" in s:
+        trozos = [x.strip() for x in s.split("+")]
+        if len(trozos) > 4 or any(not x for x in trozos):
+            return None
+        out = []
+        for x in trozos:
+            m = _MELI_ETQ_COMBO_RE.match(x)
+            if not m:
+                return None
+            k = int(m.group(1) or 1)
+            if not 1 <= k <= 99:
+                return None
+            out.append("%d %s" % (k, m.group(2).strip()))
+        return " + ".join(out)
     return s if _MELI_ETQ_PAL_RE.match(s) else None
 
 
@@ -14330,7 +14351,7 @@ def _meli_etq_cfg(email):
         except Exception:
             u = 0
         u = u if 1 <= u <= 999 else 0
-        rp = _meli_etq_pal_limpia(r.get("palabra")) or ""
+        rp = _meli_etq_pal_limpia(r.get("palabra"), combo=True) or ""
         rq = _meli_etq_pal_limpia(r.get("plural")) or ""
         if not (u or rp):
             continue
@@ -14405,8 +14426,32 @@ def _meli_etq_regla(cfg, item_id="", var_id=None, sku=""):
     return {}
 
 
+def _meli_etq_comp(cfg, regla=None):
+    """[(cantidad_por_venta, singular, plural)]. Publicacion normal: [(1, POTE, POTES)].
+    Combo '1 POTE + 1 CAPSULA': [(1, POTE, POTES), (1, CAPSULA, CAPSULAS)]."""
+    r = regla or {}
+    p = str(r.get("palabra") or "")
+    if "+" in p:
+        out = []
+        for x in p.split("+"):
+            k, _sp, w = x.strip().partition(" ")
+            try:
+                k = int(k)
+            except Exception:
+                k, w = 1, x.strip()
+            if w:
+                out.append((max(1, k), w, _meli_etq_plural(w)))
+        if out:
+            return out
+    return [(1,) + _meli_etq_palabras(cfg, r)]
+
+
 def _meli_etq_txt(n, cfg=None, regla=None):
-    """'X2 POTES' / 'X1 POTE' / 'X3 FRASCOS'. Con cfg=None es literalmente el texto de antes."""
+    """'X2 POTES' / 'X1 POTE' / 'X3 FRASCOS'. Con cfg=None es literalmente el texto de antes.
+    Combo: 'X3 POTES + X3 CAPSULAS' (cada producto con SU numero)."""
+    comp = _meli_etq_comp(cfg, regla)
+    if len(comp) > 1:
+        return _meli_etq_txt_partes([(k * max(1, int(n or 1)), s, p) for k, s, p in comp])
     sing, plur = _meli_etq_palabras(cfg, regla)
     return "X%d %s" % (n, sing if n == 1 else plur)
 
@@ -14468,10 +14513,10 @@ def _meli_etq_aplicar(email, filas, cfg=None):
             except Exception:
                 cant = 1
             u, seguro = _meli_etq_unidades(cfg, r, x.get("sku"))
-            sing, plur = _meli_etq_palabras(cfg, r)
             x["potes"] = u * cant
             x["seguro"] = seguro
-            partes.append((u * cant, sing, plur))
+            for k, sing, plur in _meli_etq_comp(cfg, r):
+                partes.append((k * u * cant, sing, plur))
             tot += u * cant
             if not seguro:
                 dud = True
@@ -14491,7 +14536,8 @@ def _meli_etq_stamp_re(cfg):
     ws = {"POTE", "POTES"}
     ws.update(_meli_etq_palabras(cfg))
     for r in ((cfg or {}).get("pubs") or {}).values():
-        ws.update(_meli_etq_palabras(cfg, r))
+        for _k, _s, _p in _meli_etq_comp(cfg, r):
+            ws.update((_s, _p))
     alt = "|".join(re.escape(w).replace(r"\ ", r"\s+") for w in sorted(ws, key=len, reverse=True))
     un = r"x\s*\d+\s+(?:%s)(?![A-Za-zÁÉÍÓÚÜÑáéíóúüñ])" % alt
     return r"(%s(?:\s*\+\s*%s)*)" % (un, un)
@@ -15941,11 +15987,14 @@ def meli_etq_sku_guardar():
     if not email:
         return jsonify({"ok": False, "msg": "Sin sesion"}), 401
     d = request.get_json(silent=True) or {}
-    pal = _meli_etq_pal_limpia(d.get("palabra"))
+    pal = _meli_etq_pal_limpia(d.get("palabra"), combo=not d.get("defecto"))
     plu = _meli_etq_pal_limpia(d.get("plural"))
+    if pal and "+" in pal:
+        plu = ""                       # combo: el plural de cada producto sale solo
     if pal is None or plu is None:
-        return jsonify({"ok": False, "msg": "La palabra solo puede tener letras, numeros, espacios, "
-                                            "punto, guion o barra (sin '+'), hasta 24 letras."}), 400
+        return jsonify({"ok": False, "msg": ("La palabra por defecto no lleva '+'. " if d.get("defecto") else
+                                             "Combo: hasta 4 productos con '+', ej. POTE + CAPSULA o 2 POTE + 1 CAPSULA. ")
+                                            + "Solo letras, numeros, espacios, punto, guion o barra, hasta 24 letras por producto."}), 400
     if d.get("defecto"):
         def _cambiar(c):
             c["palabra"] = pal
@@ -15986,7 +16035,7 @@ def meli_etq_sku_guardar():
         return jsonify({"ok": False, "msg": "No pude guardar: %s: %s" % (type(e).__name__, str(e)[:120])}), 500
     r = (cfg.get("pubs") or {}).get(clave) or {}
     u_hoy, _seg = _meli_units_sku(sku)
-    return jsonify({"ok": True, "clave": clave, "guardado": bool(r),
+    return jsonify({"ok": True, "clave": clave, "guardado": bool(r), "palabra": r.get("palabra") or "",
                     "vista": _meli_etq_txt(r.get("unidades") or u_hoy, cfg, r)})
 
 
@@ -33292,10 +33341,18 @@ function skuEtqPlural(p){ p=(p||'').trim().toUpperCase(); if(!p)return ''; var u
 function skuEtqDefPal(){ var p=SKUE.palabra||'POTE'; return [p,(SKUE.palabra&&SKUE.plural)?SKUE.plural:skuEtqPlural(p)]; }
 function skuEtqVal(id){ var e=document.getElementById(id); return e?(e.value||'').trim().toUpperCase():''; }
 function skuEtqPals(i){ var p=skuEtqVal('se_p_'+i); if(p)return [p,skuEtqVal('se_q_'+i)||skuEtqPlural(p)]; return skuEtqDefPal(); }
+function skuEtqCombo(p,n){ // 'POTE + CAPSULA' x3 -> 'X3 POTES + X3 CAPSULAS' (cada producto con SU numero)
+ var g=[],m={}; p.split('+').forEach(function(x){ x=x.trim(); if(!x)return; var mm=x.match(/^(?:X?\s*(\d{1,2})\s*(?:X\b)?\s*)?(.+)$/);
+  var k=parseInt(mm&&mm[1],10)||1, w=((mm&&mm[2])||x).trim(); if(!(w in m)){m[w]=0;g.push(w);} m[w]+=k*n; });
+ return g.map(function(w){ return 'X'+m[w]+' '+(m[w]===1?w:skuEtqPlural(w)); }).join(' + ');
+}
 function skuEtqVista(i){
  var f=SKUE.filas[i]; if(!f)return; var ui=document.getElementById('se_u_'+i); var n=parseInt(ui&&ui.value,10);
  if(!(n>=1))n=f.u_hoy||1; var w=skuEtqPals(i); var v=document.getElementById('se_v_'+i);
- if(v)v.textContent='→ X'+n+' '+(n===1?w[0]:w[1]);
+ var pc=skuEtqVal('se_p_'+i), qe=document.getElementById('se_q_'+i);
+ if(qe){ qe.disabled=pc.indexOf('+')>=0; if(qe.disabled)qe.value=''; }
+ if(v){ if(pc.indexOf('+')>=0){ v.textContent='→ '+skuEtqCombo(pc,n)+'  ·  vendidos 3: '+skuEtqCombo(pc,n*3); }
+  else v.textContent='→ X'+n+' '+(n===1?w[0]:w[1]); }
  var q=document.getElementById('se_q_'+i); if(q)q.placeholder=skuEtqVal('se_p_'+i)?skuEtqPlural(skuEtqVal('se_p_'+i)):skuEtqDefPal()[1];
  var p=document.getElementById('se_p_'+i); if(p)p.placeholder=skuEtqDefPal()[0];
 }
@@ -33316,7 +33373,7 @@ function renderSkuEtq(){
  var dp=skuEtqDefPal();
  var top='<div style="background:#0a1322;border:1px solid #1b2635;border-radius:12px;padding:15px;margin-bottom:12px">'
   +'<div style="font-weight:800;font-size:14px;margin-bottom:4px">Palabra por defecto</div>'
-  +'<div style="color:#8493a8;font-size:12px;margin-bottom:10px">Va en las publicaciones que no tienen una palabra propia. Vacía = POTE.</div>'
+  +'<div style="color:#8493a8;font-size:12px;margin-bottom:10px">Va en las publicaciones que no tienen una palabra propia. Vacía = POTE. <b style="color:#c9d6e6">Combos:</b> en la palabra de la publicación escribí <b style="color:#ffe600">POTE + CAPSULA</b> (1 de cada uno por venta) o <b style="color:#ffe600">2 POTE + 1 CAPSULA</b>; si venden 3 sale <b style="color:#ffe600">X3 POTES + X3 CAPSULAS</b>.</div>'
   +'<div style="display:flex;gap:9px;align-items:center;flex-wrap:wrap">'
   +'<input id="se_dp" value="'+esc(SKUE.palabra)+'" placeholder="POTE" maxlength="24" onchange="skuEtqDefGuardar()" style="width:150px;'+inp+';font-size:14px;font-weight:700;padding:9px;text-transform:uppercase">'
   +'<input id="se_dq" value="'+esc(SKUE.palabra?SKUE.plural:'')+'" placeholder="'+esc(skuEtqPlural(dp[0]))+'" maxlength="24" onchange="skuEtqDefGuardar()" title="Plural (vacío = automático)" style="width:150px;'+inp+';font-size:14px;padding:9px;text-transform:uppercase">'
@@ -33345,7 +33402,7 @@ function renderSkuEtq(){
    +'<div style="font-size:10px;color:#5b6b82">'+esc(f.item_id)+(f.sku?(' &#183; SKU '+esc(f.sku)):' &#183; sin SKU')+(f.status==='paused'?' &#183; <span style="color:#ffb35a">pausada</span>':'')+'</div>'
    +aviso+'</div></div></td>'
    +'<td style="text-align:center"><input id="se_u_'+i+'" type="number" min="1" max="999" value="'+(f.unidades||'')+'" placeholder="'+(f.u_hoy||1)+'" oninput="skuEtqVista('+i+')" onchange="skuEtqGuardar('+i+')" style="width:62px;text-align:center;'+inp+'"></td>'
-   +'<td><input id="se_p_'+i+'" value="'+esc(f.palabra||'')+'" placeholder="'+esc(dp[0])+'" maxlength="24" oninput="skuEtqVista('+i+')" onchange="skuEtqGuardar('+i+')" style="width:110px;'+inp+';text-transform:uppercase"></td>'
+   +'<td><input id="se_p_'+i+'" value="'+esc(f.palabra||'')+'" placeholder="'+esc(dp[0])+'" maxlength="80" title="Combo: POTE + CAPSULA (1 de cada uno por venta) o 2 POTE + 1 CAPSULA" oninput="skuEtqVista('+i+')" onchange="skuEtqGuardar('+i+')" style="width:150px;'+inp+';text-transform:uppercase"></td>'
    +'<td><input id="se_q_'+i+'" value="'+esc(f.palabra?(f.plural||''):'')+'" placeholder="" maxlength="24" oninput="skuEtqVista('+i+')" onchange="skuEtqGuardar('+i+')" style="width:110px;'+inp+';text-transform:uppercase"></td>'
    +'<td style="white-space:nowrap;font-weight:800;color:#ffe600;font-size:12.5px" id="se_v_'+i+'"></td>'
    +'<td style="white-space:nowrap;font-size:11.5px;font-weight:700" id="se_m_'+i+'"></td>'
@@ -33368,7 +33425,8 @@ function skuEtqGuardar(i){
  var p=skuEtqVal('se_p_'+i), q=skuEtqVal('se_q_'+i);
  skuEtqMsg('se_m_'+i,'Guardando…','#7aa2c8');
  post('/meli/etq-sku',{clave:f.clave,unidades:u,palabra:p,plural:q,sku:f.sku||'',titulo:(f.titulo||'')+(f.variante?(' · '+f.variante):'')}).then(function(r){
-  if(r&&r.ok){ f.unidades=u?parseInt(u,10):null; f.palabra=p; f.plural=p?q:''; skuEtqMsg('se_m_'+i,'Guardado','#34d399'); }
+  if(r&&r.ok){ f.unidades=u?parseInt(u,10):null; f.palabra=r.palabra||p; f.plural=(p&&p.indexOf('+')<0)?q:'';
+   var pe=document.getElementById('se_p_'+i); if(pe&&r.palabra)pe.value=r.palabra; skuEtqVista(i); skuEtqMsg('se_m_'+i,'Guardado','#34d399'); }
   else skuEtqMsg('se_m_'+i,(r&&r.msg)||'No se pudo guardar','#e0637f');
  }).catch(function(e){ skuEtqMsg('se_m_'+i,'Error: '+((e&&e.message)||'sin conexión'),'#e0637f'); });
 }
