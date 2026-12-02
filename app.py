@@ -20865,14 +20865,21 @@ _MARCA_VISIONPURE = {"id": "visionpure", "paginas": ["1499397869914408"],
                      "dominios": ["visionpure-argentina1.myshopify.com"],
                      "igs": ["17841471399362397"],
                      "pixels": ["1116886214424143"]}     # ARRASCAETA: el que usan sus ads activos
+# 02-12-2026 (Cristian): LISSEE BODY (aceite multipeptido) se lanza desde la cuenta ABABANDUNGA
+# de CP 3 (cp13), en la cuenta de RealProfit de farmalab. El IG @lisseebody.ar es el MISMO id que
+# era @gulab.argentina (lo renombraron) y sigue vinculado a la pagina Droons Argentina.
+_MARCA_LISSEE = {"id": "lissee", "paginas": ["1499384193256306"],
+                 "dominios": ["lisseebody.myshopify.com", "ci19z6-mx.myshopify.com"],
+                 "igs": ["17841463841376035"],
+                 "pixels": ["1463745738523009"]}            # MUJERSITAS (custom pixel en Shopify 02-12)
 # Cristian (21-11): al token de CP 3 le asigno Gulab Y VisionPure → en Subir ADS de esta cuenta se
 # lanza para las dos. El GASTO del dashboard de Gulab sigue siendo solo el de Gulab (asignacion abajo).
 _MARCA_CP3_SUBIR = {"id": "gulab+visionpure",
-                    "paginas": _MARCA_GULAB["paginas"] + _MARCA_VISIONPURE["paginas"],
-                    "dominios": _MARCA_GULAB["dominios"] + _MARCA_VISIONPURE["dominios"],
+                    "paginas": _MARCA_GULAB["paginas"] + _MARCA_VISIONPURE["paginas"] + _MARCA_LISSEE["paginas"],
+                    "dominios": _MARCA_GULAB["dominios"] + _MARCA_VISIONPURE["dominios"] + _MARCA_LISSEE["dominios"],
                     "igs": _MARCA_GULAB["igs"] + _MARCA_VISIONPURE["igs"],
                     # 27-11 (Cristian): + "11 09 se me para se me mueve" (creado hoy en CP 3, compartido con CP US)
-                    "pixels": _MARCA_GULAB["pixels"] + ["2342096006640948"]}   # ARRASCAETA ya esta en Gulab
+                    "pixels": _MARCA_GULAB["pixels"] + ["2342096006640948"] + _MARCA_LISSEE["pixels"]}   # ARRASCAETA ya esta en Gulab
 # 23-11-2026 (Cristian): "tiene que tomar el gasto de la CP asignada que tiene". El GASTO del
 # dashboard de esta cuenta es la CP ENTERA (todas sus campañas), sin filtrar por marca. Con el
 # filtro Gulab el 23-11 sumaba solo "22-11 CBO TEST COCO ACEITIN" (US$21,95 = $38.794) y dejaba
@@ -22613,6 +22620,21 @@ _ADS_CUENTAS = {
                  "🌿 Fórmula 100% natural\n\n"
                  "Envío gratis a todo el país y 60 días de garantía.\n\n"
                  "👇 Tocá \"Comprar\" y conocé Dental White."),
+    },
+    "cp15": {
+        "portfolio": "CP 3", "solo_para": ["farmalab.contacto@gmail.com"],
+        "nombre": "ABABANDUNGA (Lissée)", "ad_account": "1485954113675217", "token_env": "META_TOKEN_CP3",
+        "marca": _MARCA_CP3_SUBIR,
+        "page": "1499384193256306", "pixel": "1463745738523009", "ig": "17841463841376035",  # Lissée Body / MUJERSITAS / @lisseebody.ar
+        "landing": "https://lisseebody.myshopify.com/products/crema-con-peptidos",
+        "titulo": "Piel más firme con péptidos", "subtitulo": "Garantía 60 días", "presupuesto": 35,
+        "copy": ("✨ ¿Sentís la piel de los brazos, la panza o los muslos más floja que antes?\n\n"
+                 "LISSÉE BODY es un aceite corporal con péptidos de grado facial:\n"
+                 "💧 Nutre e hidrata la piel en profundidad\n"
+                 "🤲 Masaje de 5 minutos al salir de la ducha\n"
+                 "🌿 Ayuda a mejorar el aspecto de la piel con uso constante\n\n"
+                 "Probalo 60 días con garantía de devolución.\n\n"
+                 "👇 Tocá \"Comprar\" y conocé LISSÉE BODY."),
     },
     "cp11": {
         "portfolio": "CP 3", "solo_para": ["farmalab.contacto@gmail.com"],
