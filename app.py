@@ -291,15 +291,82 @@ def _shop_cfg() -> dict:
             "scopes": os.getenv("SHOPIFY_SCOPES") or c.get("scopes", SHOPIFY_SCOPES)}
 
 
-def _shop_tokens() -> dict:
+def _shop_tokens_raw() -> dict:
     try:
         return _json.loads(SHOPIFY_TOKENS.read_text(encoding="utf-8"))
     except Exception:
         return {}
 
 
+def _shop_tokens() -> dict:
+    """Tokens por usuario. Los que VENCEN (apps nuevas del Dev Dashboard: 1 hora) se renuevan solos
+    con su refresh_token cuando les quedan < 10 min. Los viejos sin vencimiento siguen igual."""
+    d = _shop_tokens_raw()
+    try:
+        return _shop_refrescar(d)
+    except Exception:
+        return d
+
+
+def _shop_necesita_refresh(v, ahora) -> bool:
+    return (isinstance(v, dict) and bool(v.get("refresh_token")) and bool(v.get("expires_at"))
+            and float(v.get("expires_at") or 0) < ahora + 600
+            and float(v.get("refresh_retry_at") or 0) < ahora)
+
+
+def _shop_refrescar(d: dict) -> dict:
+    # 03-12: Shopify ya no acepta tokens sin vencimiento en apps nuevas (403 "Non-expiring access
+    # tokens are no longer accepted"). Se piden con expiring=1 y acá se renuevan.
+    ahora = _time.time()
+    if not any(_shop_necesita_refresh(v, ahora) for v in d.values()):
+        return d
+    import fcntl
+    with open(str(SHOPIFY_TOKENS) + ".lock", "w") as lf:
+        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)          # 1 sola renovación a la vez (2 workers)
+        try:
+            d = _shop_tokens_raw()                       # otro worker pudo renovar mientras esperábamos
+            cfg = _shop_cfg()
+            cambio = False
+            for k, v in list(d.items()):
+                if not _shop_necesita_refresh(v, _time.time()):
+                    continue
+                r = None
+                try:
+                    r = requests.post("https://%s/admin/oauth/access_token" % v.get("shop"), data={
+                        "client_id": v.get("client_id") or cfg["client_id"],
+                        "client_secret": v.get("client_secret") or cfg["client_secret"],
+                        "grant_type": "refresh_token",
+                        "refresh_token": v.get("refresh_token")}, timeout=20)
+                    j = r.json() if r.content else {}
+                except Exception as e:
+                    j = {"error": "red: %s" % e}
+                if j.get("access_token"):
+                    exp = int(j.get("expires_in") or 3600)
+                    v["access_token"] = j["access_token"]
+                    v["refresh_token"] = j.get("refresh_token") or v.get("refresh_token")
+                    v["expires_in"] = exp
+                    v["expires_at"] = _time.time() + exp
+                    if j.get("refresh_token_expires_in"):
+                        v["refresh_token_expires_in"] = j["refresh_token_expires_in"]
+                    if j.get("scope"):
+                        v["scope"] = j["scope"]
+                    v.pop("refresh_error", None)
+                    v.pop("refresh_retry_at", None)
+                else:
+                    v["refresh_error"] = "%s %s" % (getattr(r, "status_code", "-"), str(j)[:300])
+                    v["refresh_retry_at"] = _time.time() + 120   # no martillar a Shopify
+                    print("[shopify] no se pudo renovar el token de %s: %s" % (k, v["refresh_error"]), flush=True)
+                d[k] = v
+                cambio = True
+            if cambio:
+                SHOPIFY_TOKENS.write_text(_json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+        finally:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+    return d
+
+
 def _shop_save_token(key, data) -> None:
-    d = _shop_tokens()
+    d = _shop_tokens_raw()
     d[str(key)] = data
     SHOPIFY_TOKENS.write_text(_json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
 
@@ -33663,9 +33730,11 @@ def shopify_callback():
     if not hmac_recibido or not _hmac.compare_digest(calc, hmac_recibido):
         return ("La firma de Shopify no es válida. Reintentá.", 400)
     try:
-        r = requests.post("https://" + shop + "/admin/oauth/access_token", json={
+        # expiring=1: las apps nuevas del Dev Dashboard rechazan los tokens sin vencimiento (403).
+        # Vuelve access_token (1 h) + refresh_token (90 d); _shop_tokens() lo renueva solo.
+        r = requests.post("https://" + shop + "/admin/oauth/access_token", data={
             "client_id": cid, "client_secret": secret,
-            "code": code}, timeout=30)
+            "code": code, "expiring": "1"}, timeout=30)
         tok = r.json() if r.content else {}
     except Exception:
         return ("No pudimos conectar con Shopify en este momento. Probá de nuevo.", 502)
@@ -33675,6 +33744,11 @@ def shopify_callback():
     if not email:
         return redirect("/")
     tok["shop"] = shop
+    if tok.get("refresh_token"):
+        tok["expires_at"] = _time.time() + int(tok.get("expires_in") or 3600)
+        tok["client_id"] = cid                       # para renovarlo después
+        if session.get("shop_secret"):
+            tok["client_secret"] = secret            # BYOA: la app es del usuario, no está en env
     _shop_save_token(email, tok)          # token guardado BAJO EL EMAIL → cada uno ve solo lo suyo
     for k in ("shop_state", "shop_dom", "shop_cid", "shop_secret"):
         session.pop(k, None)
