@@ -20946,7 +20946,7 @@ _MARCA_CP3_SUBIR = {"id": "gulab+visionpure",
                     "dominios": _MARCA_GULAB["dominios"] + _MARCA_VISIONPURE["dominios"] + _MARCA_LISSEE["dominios"],
                     "igs": _MARCA_GULAB["igs"] + _MARCA_VISIONPURE["igs"],
                     # 27-11 (Cristian): + "11 09 se me para se me mueve" (creado hoy en CP 3, compartido con CP US)
-                    "pixels": _MARCA_GULAB["pixels"] + ["2342096006640948"] + _MARCA_LISSEE["pixels"]}   # ARRASCAETA ya esta en Gulab
+                    "pixels": _MARCA_GULAB["pixels"] + ["2342096006640948", "3125331414335914"] + _MARCA_LISSEE["pixels"]}   # ARRASCAETA ya esta en Gulab
 # 23-11-2026 (Cristian): "tiene que tomar el gasto de la CP asignada que tiene". El GASTO del
 # dashboard de esta cuenta es la CP ENTERA (todas sus campañas), sin filtrar por marca. Con el
 # filtro Gulab el 23-11 sumaba solo "22-11 CBO TEST COCO ACEITIN" (US$21,95 = $38.794) y dejaba
@@ -22704,6 +22704,22 @@ _ADS_CUENTAS = {
                  "🌿 Ayuda a mejorar el aspecto de la piel con uso constante\n\n"
                  "Probalo 60 días con garantía de devolución.\n\n"
                  "👇 Tocá \"Comprar\" y conocé LISSÉE BODY."),
+    },
+    "cp16": {
+        # 05-12 (Cristian): CEPE (de CP1, compartida a CP 3) + pixel PIXIL YU, conectado al Shopify de Gulab.
+        "portfolio": "CP1", "solo_para": ["farmalab.contacto@gmail.com"],
+        "nombre": "CEPE", "ad_account": "1054832160970191", "token_env": "META_TOKEN_CP3",
+        "marca": _MARCA_CP3_SUBIR,
+        "page": "1508517182336767", "pixel": "3125331414335914", "ig": "17841463841376035",  # Gulab Argentina / PIXIL YU
+        "landing": "https://gulab-arg.myshopify.com/products/dental-white-encias",
+        "titulo": "Encías más sanas en 14 días", "subtitulo": "Envío gratis", "presupuesto": 35,
+        "copy": ("🦷 ¿Te sangran las encías al cepillarte o sentís los dientes más largos?\n\n"
+                 "Dental White es un aceite para encías con coco MCT, manuka, bisabolol y árbol de té:\n"
+                 "✨ Llega donde el cepillo no llega\n"
+                 "💧 Buches de 7 minutos a la mañana, antes de cepillarte\n"
+                 "🌿 Fórmula 100% natural\n\n"
+                 "Envío gratis a todo el país y 60 días de garantía.\n\n"
+                 "👇 Tocá \"Comprar\" y conocé Dental White."),
     },
     "cp11": {
         "portfolio": "CP 3", "solo_para": ["farmalab.contacto@gmail.com"],
