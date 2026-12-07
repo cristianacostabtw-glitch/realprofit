@@ -20939,11 +20939,17 @@ _MARCA_LISSEE = {"id": "lissee", "paginas": ["1499384193256306"],
                  "dominios": ["lisseebody.myshopify.com", "ci19z6-mx.myshopify.com"],
                  "igs": ["17841463841376035"],
                  "pixels": ["1463745738523009"]}            # MUJERSITAS (custom pixel en Shopify 02-12)
+# 06-12-2026 (Cristian): MENOVA (balance hormonal, tienda My Store 2 = menovaoficial) se sube desde
+# farmalab con el mismo token de CP 3 (le asigno la pagina Menova Argentina al usuario realprofit-cp3).
+# Sin IG vinculado y sin pixel propio todavia (ningun pixel de CP 3 dispara en menovaoficial al 06-12).
+_MARCA_MENOVA = {"id": "menova", "paginas": ["1469196772947867"],
+                 "dominios": ["menovaoficial.myshopify.com", "6d03gk-1s.myshopify.com"],
+                 "igs": [], "pixels": []}
 # Cristian (21-11): al token de CP 3 le asigno Gulab Y VisionPure → en Subir ADS de esta cuenta se
 # lanza para las dos. El GASTO del dashboard de Gulab sigue siendo solo el de Gulab (asignacion abajo).
 _MARCA_CP3_SUBIR = {"id": "gulab+visionpure",
-                    "paginas": _MARCA_GULAB["paginas"] + _MARCA_VISIONPURE["paginas"] + _MARCA_LISSEE["paginas"],
-                    "dominios": _MARCA_GULAB["dominios"] + _MARCA_VISIONPURE["dominios"] + _MARCA_LISSEE["dominios"],
+                    "paginas": _MARCA_GULAB["paginas"] + _MARCA_VISIONPURE["paginas"] + _MARCA_LISSEE["paginas"] + _MARCA_MENOVA["paginas"],
+                    "dominios": _MARCA_GULAB["dominios"] + _MARCA_VISIONPURE["dominios"] + _MARCA_LISSEE["dominios"] + _MARCA_MENOVA["dominios"],
                     "igs": _MARCA_GULAB["igs"] + _MARCA_VISIONPURE["igs"],
                     # 27-11 (Cristian): + "11 09 se me para se me mueve" (creado hoy en CP 3, compartido con CP US)
                     "pixels": _MARCA_GULAB["pixels"] + ["2342096006640948", "3125331414335914"] + _MARCA_LISSEE["pixels"]}   # ARRASCAETA ya esta en Gulab
