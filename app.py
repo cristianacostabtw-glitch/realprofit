@@ -20808,7 +20808,7 @@ def pf_cps():
                     "portfolio": info.get("portfolio") or "", "moneda": info.get("moneda") or "",
                     "emma": _ads_cp_emma(email, acc), "agencia": _ads_cp_agencia(email, acc),
                     "baja_desde": _ads_cp_baja(email, acc),
-                    "desde": asig.get("desde") or "", "sin_acceso": not info})
+                    "desde": (asig.get("extras_desde") or {}).get(acc) or asig.get("desde") or "", "sin_acceso": not info})
     return jsonify({"ok": True, "cps": out})
 
 
@@ -20894,7 +20894,9 @@ def meta_elegir_cuenta():
 # CP1) paso a pautar el ebook El Secreto del Drenaje: no gasto nada del 01 al 09-11 y desde el 10-11
 # todo su gasto es la campaña "EBOOK (no soy gay)". Pedido de Cristian, 11-11-2026.
 # Se pueden sumar mas por env sin deploy: META_ACTS_FUERA="id:AAAA-MM-DD,id2:AAAA-MM-DD".
-META_ACTS_FUERA_DESDE = {"1779069840175413": "2026-11-10"}
+META_ACTS_FUERA_DESDE = {"1779069840175413": "2026-11-10",
+                         # 07-12-2026 (Cristian): CP N pasa a pautar el ebook Manual del Sueño Infantil.
+                         "1132697009246696": "2026-12-07"}
 # ...y esa misma CP2 pasa a ser la publicidad de la cuenta de ebooks, SOLO desde esa fecha (lo de
 # antes era de NoxaLab). Usa el token del servidor (META_TOKEN), sin conectar Meta a mano.
 META_CUENTAS_ASIGNADAS = {"noxalaboficial@gmail.com": {"cuenta": "1779069840175413",
@@ -20914,6 +20916,10 @@ def _meta_act_fuera(acc):
 
 
 META_CUENTAS_ASIGNADAS["noxalaboficial@gmail.com"]["emma"] = False   # ebooks: P2P, sin Emma ni IVA
+# 07-12-2026 (Cristian): CP N (CP2) pasa a la cuenta de ebooks para el Manual del Sueño Infantil.
+# Suma en ebooks SOLO desde el 07-12 (antes era pauta de NoxaLab): "extras_desde" por cuenta.
+META_CUENTAS_ASIGNADAS["noxalaboficial@gmail.com"]["extras"] = ["1132697009246696"]
+META_CUENTAS_ASIGNADAS["noxalaboficial@gmail.com"]["extras_desde"] = {"1132697009246696": "2026-12-07"}
 # 21-11-2026 (Cristian): las cuentas del portafolio "CP 3" van SOLO a la cuenta de RealProfit de
 # Gulab (farmalab.contacto@gmail.com), nunca a NoxaLab. Token del usuario del sistema realprofit-cp3
 # (app REALPROFIT CP3 1716093049939395) en la env META_TOKEN_CP3. Suman desde el 22-11 (lo de antes
@@ -21136,7 +21142,8 @@ def _meta_spend(email, desde, hasta):
             _agen = _ads_cp_agencia(email, acc)
             for dia, spend, moneda in filas:
                 if _es_asig:
-                    if str(dia)[:10] < str(_asig.get("desde") or ""):
+                    _desde_acc = str((_asig.get("extras_desde") or {}).get(str(acc)) or _asig.get("desde") or "")
+                    if str(dia)[:10] < _desde_acc:
                         continue              # antes de pasarse a esta cuenta era pauta de NoxaLab
                 elif _fuera and str(dia)[:10] >= _fuera:
                     continue                  # esa cuenta ya pauta otra cosa (ver META_ACTS_FUERA_DESDE)
@@ -22625,6 +22632,16 @@ _ADS_CUENTAS = {
     "cp8": {
         "portfolio": "CP2",
         "nombre": "CP N", "ad_account": "1132697009246696", "token_env": "META_TOKEN",
+        # 07-12-2026 (Cristian): CP N pauta el ebook Manual del Sueño Infantil desde la cuenta de ebooks.
+        # Pixel nuevi1 (CP2) = el que tiene el token cargado en Impultienda (tienda manual-del-sueno-infantil).
+        "tambien_para": ["noxalaboficial@gmail.com"],
+        "para_usuario": {"noxalaboficial@gmail.com": {
+            "page": "", "ig": "", "pixel": "2072007606802583",
+            "landing": "https://manual-del-sueno-infantil.impultienda.ar/",
+            "titulo": "", "subtitulo": "", "copy": "",
+            "url_tags": ("utm_source=FB&utm_campaign={{campaign.name}}|{{campaign.id}}"
+                         "&utm_medium={{adset.name}}|{{adset.id}}&utm_content={{ad.name}}|{{ad.id}}"
+                         "&utm_term={{placement}}")}},
         "page": "1175786222292931", "pixel": "1592535622574011", "ig": "17841415440483313",  # IG @noxalab.ar
         # Portfolio CP2 (1102438762524836). Factura en USD, agregada el 03-11-2026. El gasto se suma
         # solo si el id tambien esta en META_ACTS_EXTRA (Render): estar aca no alcanza.
