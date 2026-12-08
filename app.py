@@ -12884,6 +12884,7 @@ def _sku_pedidos_map(email, prog=None):
     tk = _tn_tokens().get(email)
     if tk and tk.get("access_token") and tk.get("store_id"):
         store, hdr = tk["store_id"], _tn_headers(tk["access_token"])
+        _skus_tnpk = _skus_map(email)    # packs-variantes (opt-in): "3 Potes" x1 = 3 unidades
         for page in (1, 2):
             if _t.time() > deadline:
                 _p("TiendaNube cortada por tiempo (tope 22s) en la página %d" % page)
@@ -12905,7 +12906,7 @@ def _sku_pedidos_map(email, prog=None):
                     nm = p.get("name")
                     if isinstance(nm, dict):
                         nm = nm.get("es") or next(iter(nm.values()), "") if nm else ""
-                    items.append(("tn:%s" % p.get("product_id"), int(p.get("quantity") or 0), nm or ""))
+                    items.append(("tn:%s" % p.get("product_id"), _q_linea(_skus_tnpk, _tn_li(p)), nm or ""))
                 nom = ((_D(o.get("shipping_address"))).get("name") or o.get("contact_name") or "")
                 mapa.setdefault(str(o.get("number")), []).append({"nom": nom, "items": items, "tienda": "tn"})
             if len(d) < 200:
