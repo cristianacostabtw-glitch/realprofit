@@ -9653,6 +9653,14 @@ def _q_linea(email_o_skus, li) -> int:
     return q * _pack_factor(email_o_skus, li)
 
 
+def _tn_li(p) -> dict:
+    """Renglón de un pedido de Tiendanube con la forma que esperan _q_linea/_pack_factor:
+    product_id = 'tn:<id>' (la clave de Productos) + variant_id + quantity."""
+    return {"product_id": "tn:%s" % (p.get("product_id") or ""),
+            "variant_id": str(p.get("variant_id") or ""),
+            "quantity": int(p.get("quantity") or 0)}
+
+
 def _pack_unid_sugerida(title) -> int:
     """Sugerencia (solo para PRECARGAR la UI) de unidades por el título de la variante:
     'x3', '3 meses', 'tres', '3 unidades/potes'. Misma idea que _bpu_auto, con límites de palabra
@@ -19778,6 +19786,7 @@ def _tn_resumen(email, desde, hasta):
         return None
     orders = [o for o in _tn_orders_raw(email, desde, hasta) if not o.get("cancelled_at")]
     costos = (_costos().get(email) or {})
+    _skus_tn = _skus_map(email)       # packs-variantes (opt-in): sin packs, _q_linea = quantity
     pagos = _mp_pagos_lista(email, desde, hasta)
     # Mismas bolsas que Shopify (revision 02-11-2026): sin los pagos de MercadoLibre y sin los que
     # tienen la referencia de un pedido de Shopify (esos son de otra venta).
@@ -19822,7 +19831,7 @@ def _tn_resumen(email, desde, hasta):
                 iibb_ret += float(pago.get("ret") or 0)
                 perc_iva += float(pago.get("perc_iva") or 0)
         for p in (o.get("products") or []):
-            q = int(p.get("quantity") or 0); unidades += q
+            q = _q_linea(_skus_tn, _tn_li(p)); unidades += q
             c = costos.get("tn:%s" % p.get("product_id"))
             if c:
                 costo_prod += _costo_qty(c, q)
@@ -29437,9 +29446,19 @@ def _tn_productos_raw(email):
                 nombre = nombre.get("es") or next(iter(nombre.values()), "") if nombre else ""
             v = (p.get("variants") or [{}])[0]
             imgs = p.get("images") or []
+            _vs = []
+            for _v in (p.get("variants") or []):
+                _tt = []
+                for _val in (_v.get("values") or []):
+                    if isinstance(_val, dict):
+                        _tt.append(str(_val.get("es") or next(iter(_val.values()), "") or ""))
+                    elif _val:
+                        _tt.append(str(_val))
+                _vs.append({"id": str(_v.get("id") or ""), "titulo": " / ".join(x for x in _tt if x),
+                            "precio": float(_v.get("price") or 0), "sku_shopify": _v.get("sku") or ""})
             raw.append({"pid": "tn:%s" % p.get("id"), "nombre": nombre or "",
                         "sku_shopify": v.get("sku") or "", "precio": float(v.get("price") or 0),
-                        "img": (imgs[0].get("src") if imgs else "") or ""})
+                        "img": (imgs[0].get("src") if imgs else "") or "", "variantes": _vs})
         if len(lote) < 200:
             break
         page += 1
@@ -29456,13 +29475,26 @@ def _tn_productos(email):
         pid = p["pid"]
         g = skus.get(pid)
         cfg = _sku_cfg(g) if g else {"tipo": "fijo", "base": p["sku_shopify"], "map": {}}
-        prods.append({
+        _fila = {
             "id": pid, "nombre": p["nombre"],
             "sku_tipo": cfg["tipo"], "sku_base": cfg["base"], "sku_map": cfg.get("map") or {},
             "sku_ej": _sku_calc(g or cfg, 2),
             "precio": p["precio"], "img": p["img"],
             "costo": costos.get(pid) or 0,
-        })
+        }
+        # PACKS COMO VARIANTES también en Tiendanube (2 Potes / 3 Potes / 4 Potes): mismo interruptor
+        # que Shopify. Activado, cada variante vale N unidades y el costo es costo-unidad × N × cantidad.
+        _vs = p.get("variantes") or []
+        if len(_vs) >= 2:
+            _pk = _packs_limpios(g.get("packs")) if isinstance(g, dict) else {}
+            _fila["packs_on"] = bool(_pk)
+            _fila["variantes"] = [{
+                "id": _v["id"], "titulo": _v["titulo"], "precio": _v["precio"],
+                "sku_shopify": _v["sku_shopify"],
+                "unidades_sugeridas": _pack_unid_sugerida(_v["titulo"]),
+                "unidades_guardadas": _pk.get(_v["id"]),
+            } for _v in _vs]
+        prods.append(_fila)
     return prods
 
 
