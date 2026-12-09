@@ -26586,6 +26586,16 @@ def home():
         html = html + extra
     resp = Response(html, mimetype="text/html")
     resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    # 09-12-2026: la pagina pesa ~9 MB y salia SIN comprimir del server: con el tramo
+    # Render->navegador lento quedaba "cargando" minutos. Comprimida viaja ~4-5x menos.
+    try:
+        if "gzip" in (request.headers.get("Accept-Encoding") or "").lower():
+            import gzip as _gz
+            resp.set_data(_gz.compress(resp.get_data(), 6))
+            resp.headers["Content-Encoding"] = "gzip"
+            resp.headers["Vary"] = "Accept-Encoding"
+    except Exception:
+        pass
     return resp
 
 
