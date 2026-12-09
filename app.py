@@ -26479,6 +26479,9 @@ _PF_LIGHT = {"mt": None, "html": None, "imgs": {}}
 
 
 def _pf_html_liviano():
+    # Saca de pf.html todo lo pesado y lo sirve aparte, con nombre por contenido y cache de 1 ano
+    # en el navegador: imagenes base64 (>2 KB), el <style> de 460 KB y el <script> de 430 KB.
+    # La primera visita los baja una vez; despues solo viaja el HTML (~120 KB comprimido).
     import re as _re_l, base64 as _b64_l, hashlib as _hl_l
     f = RAIZ / "pf.html"
     mt = f.stat().st_mtime
@@ -26486,18 +26489,29 @@ def _pf_html_liviano():
         s = f.read_text(encoding="utf-8")
         imgs = {}
 
+        def _guardar(mime, data, ext):
+            k = _hl_l.md5(data).hexdigest()[:16] + ext
+            imgs.setdefault(k, (mime, data))
+            return "/rp-img/" + k
+
         def _rep(m):
             u = m.group(0)
-            if len(u) < 50000:
+            if len(u) < 2000:
                 return u
-            k = _hl_l.md5(u.encode("ascii", "ignore")).hexdigest()[:16]
-            if k not in imgs:
-                try:
-                    imgs[k] = (u[5:u.index(";")], _b64_l.b64decode(u.split(",", 1)[1]))
-                except Exception:
-                    return u
-            return "/rp-img/" + k
+            try:
+                return _guardar(u[5:u.index(";")], _b64_l.b64decode(u.split(",", 1)[1]), "")
+            except Exception:
+                return u
         s = _re_l.sub(r"data:image/[a-z+.-]+;base64,[A-Za-z0-9+/=]+", _rep, s)
+
+        def _bloque(m):
+            tag, attrs, cuerpo = m.group(1), m.group(2), m.group(3)
+            if attrs.strip() or len(cuerpo) < 100000:
+                return m.group(0)
+            if tag == "style":
+                return '<link rel="stylesheet" href="%s">' % _guardar("text/css; charset=utf-8", cuerpo.encode("utf-8"), ".css")
+            return '<script src="%s"></script>' % _guardar("application/javascript; charset=utf-8", cuerpo.encode("utf-8"), ".js")
+        s = _re_l.sub(r"<(script|style)([^>]*)>(.*?)</\1>", _bloque, s, flags=_re_l.S)
         _PF_LIGHT.update(mt=mt, html=s, imgs=imgs)
     return _PF_LIGHT["html"]
 
@@ -26513,8 +26527,16 @@ def rp_img(k):
         it = _PF_LIGHT["imgs"].get(k)
     if not it:
         return "", 404
-    r = Response(it[1], mimetype=it[0])
-    r.headers["Cache-Control"] = "public, max-age=604800"
+    data = it[1]
+    r = Response(data, mimetype=it[0].split(";")[0])
+    if it[0].startswith(("text/", "application/javascript")):
+        r.headers["Content-Type"] = it[0]
+        if "gzip" in (request.headers.get("Accept-Encoding") or "").lower():
+            import gzip as _gz
+            r.set_data(_gz.compress(data, 6))
+            r.headers["Content-Encoding"] = "gzip"
+        r.headers["Vary"] = "Accept-Encoding"
+    r.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     return r
 
 
