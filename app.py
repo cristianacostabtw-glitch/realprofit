@@ -26472,6 +26472,52 @@ def pf_ads_progreso():
 
 
 # ---------------- Dashboard ----------------
+# 09-12-2026: pf.html pesa 8,6 MB y 7 MB son imagenes pegadas en base64 (el logo de 750 KB repetido
+# 9 veces). Con un tramo lento hasta el navegador la pagina quedaba "cargando" para siempre. Las
+# imagenes grandes (>50 KB) se sacan del HTML y se sirven aparte en /rp-img/<id> (cache 7 dias).
+_PF_LIGHT = {"mt": None, "html": None, "imgs": {}}
+
+
+def _pf_html_liviano():
+    import re as _re_l, base64 as _b64_l, hashlib as _hl_l
+    f = RAIZ / "pf.html"
+    mt = f.stat().st_mtime
+    if _PF_LIGHT["mt"] != mt or _PF_LIGHT["html"] is None:
+        s = f.read_text(encoding="utf-8")
+        imgs = {}
+
+        def _rep(m):
+            u = m.group(0)
+            if len(u) < 50000:
+                return u
+            k = _hl_l.md5(u.encode("ascii", "ignore")).hexdigest()[:16]
+            if k not in imgs:
+                try:
+                    imgs[k] = (u[5:u.index(";")], _b64_l.b64decode(u.split(",", 1)[1]))
+                except Exception:
+                    return u
+            return "/rp-img/" + k
+        s = _re_l.sub(r"data:image/[a-z+.-]+;base64,[A-Za-z0-9+/=]+", _rep, s)
+        _PF_LIGHT.update(mt=mt, html=s, imgs=imgs)
+    return _PF_LIGHT["html"]
+
+
+@app.get("/rp-img/<k>")
+def rp_img(k):
+    it = _PF_LIGHT["imgs"].get(k)
+    if not it:
+        try:
+            _pf_html_liviano()
+        except Exception:
+            pass
+        it = _PF_LIGHT["imgs"].get(k)
+    if not it:
+        return "", 404
+    r = Response(it[1], mimetype=it[0])
+    r.headers["Cache-Control"] = "public, max-age=604800"
+    return r
+
+
 @app.get("/")
 def home():
     email = _user_actual()
@@ -26492,7 +26538,7 @@ def home():
         if _secs and len(_dest) == len(_secs):
             return redirect(_dest[0])
     try:
-        html = (RAIZ / "pf.html").read_text(encoding="utf-8")
+        html = _pf_html_liviano()
     except Exception as e:
         return Response(f"<p style='color:#fff;font-family:sans-serif;padding:20px'>"
                         f"No se pudo cargar pf.html: {e}</p>", mimetype="text/html")
