@@ -21096,12 +21096,17 @@ _MARCA_LISSEE = {"id": "lissee", "paginas": ["1499384193256306"],
 _MARCA_MENOVA = {"id": "menova", "paginas": ["1469196772947867"],
                  "dominios": ["menovaoficial.myshopify.com", "6d03gk-1s.myshopify.com"],
                  "igs": [], "pixels": []}
+# 10-12-2026 (Cristian): VITRA (serum EGF NAD, TiendaNube tryvitra) se sube desde farmalab con el token de
+# CP 3: le asigno la pagina Vitra Argentina + IG @vitrabeauty.ar al usuario realprofit-cp3. Sin pixel propio aun.
+_MARCA_VITRA = {"id": "vitra", "paginas": ["1466138183256291"],
+                "dominios": ["tryvitra.mitiendanube.com"],
+                "igs": ["17841473619654756"], "pixels": []}
 # Cristian (21-11): al token de CP 3 le asigno Gulab Y VisionPure → en Subir ADS de esta cuenta se
 # lanza para las dos. El GASTO del dashboard de Gulab sigue siendo solo el de Gulab (asignacion abajo).
 _MARCA_CP3_SUBIR = {"id": "gulab+visionpure",
-                    "paginas": _MARCA_GULAB["paginas"] + _MARCA_VISIONPURE["paginas"] + _MARCA_LISSEE["paginas"] + _MARCA_MENOVA["paginas"],
-                    "dominios": _MARCA_GULAB["dominios"] + _MARCA_VISIONPURE["dominios"] + _MARCA_LISSEE["dominios"] + _MARCA_MENOVA["dominios"],
-                    "igs": _MARCA_GULAB["igs"] + _MARCA_VISIONPURE["igs"],
+                    "paginas": _MARCA_GULAB["paginas"] + _MARCA_VISIONPURE["paginas"] + _MARCA_LISSEE["paginas"] + _MARCA_MENOVA["paginas"] + _MARCA_VITRA["paginas"],
+                    "dominios": _MARCA_GULAB["dominios"] + _MARCA_VISIONPURE["dominios"] + _MARCA_LISSEE["dominios"] + _MARCA_MENOVA["dominios"] + _MARCA_VITRA["dominios"],
+                    "igs": _MARCA_GULAB["igs"] + _MARCA_VISIONPURE["igs"] + _MARCA_VITRA["igs"],
                     # 27-11 (Cristian): + "11 09 se me para se me mueve" (creado hoy en CP 3, compartido con CP US)
                     # 10-12 (Cristian): + "pixeneta" 1906082851057795 (de CP1, compartido a CP 3, conectado a CEPE)
                     "pixels": _MARCA_GULAB["pixels"] + ["2342096006640948", "3125331414335914", "1906082851057795"] + _MARCA_LISSEE["pixels"]}   # ARRASCAETA ya esta en Gulab
