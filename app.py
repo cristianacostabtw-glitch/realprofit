@@ -3341,7 +3341,7 @@ _SOLO_DASH = r"""
            var s=p.stats||{};
            fetch('/pf-despachos-sku-descargar?job='+job).then(function(r){return r.blob();}).then(function(b){
              var u=URL.createObjectURL(b); var a=document.createElement('a'); a.href=u; a.download='etiquetas-con-sku.pdf'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(u);
-             var extra=''; if(s.conflicto)extra+=' · ⚠️ '+s.conflicto+' sin estampar (nombre no coincide)'; if(s.sin_pedido)extra+=' · '+s.sin_pedido+' sin pedido en la tienda';
+             var extra=''; if(s.conflicto)extra+=' · ⚠️ '+s.conflicto+' sin estampar (nombre no coincide)'; if(s.sin_pedido)extra+=' · '+s.sin_pedido+' sin pedido en la tienda'; if(s.descartadas)extra+=' · 🗑️ '+s.descartadas+' descartadas (ya enviadas en Shopify: '+(s.descartadas_nums||[]).join(', ')+')';
              res.innerHTML='<div style="background:#0e2a1c;border:1px solid #17492f;border-radius:12px;padding:13px 15px;color:#34d399;font-size:13px;font-weight:700">✅ '+(s.estampadas||0)+' de '+(s.total||0)+' etiquetas con SKU — PDF descargado.'+extra+'</div>'+rpDSkuDet(etapas,0);
            }).catch(function(){ res.innerHTML=rpDSkuErr('Terminó pero no pude bajar el PDF. Recargá y volvé a subirlo.',etapas); });
          }
@@ -6288,10 +6288,12 @@ def _canal_fallo(cual) -> None:
         pass
 
 
-def _shopify_orders(shop, token, desde, hasta, deadline=None, max_pages=80, timeout=30):
+def _shopify_orders(shop, token, desde, hasta, deadline=None, max_pages=80, timeout=30, extra_fields=""):
     """Trae los pedidos de Shopify del período (paginado por Link header).
     deadline/max_pages/timeout: topes opcionales para que un caller pesado (ej Insertar SKU) NO se cuelgue;
-    por default (None/80/30) se comporta EXACTAMENTE como antes para los demás usos."""
+    por default (None/80/30) se comporta EXACTAMENTE como antes para los demás usos.
+    extra_fields: campos de más que pide un caller puntual (ej Insertar SKU pide 'fulfillments' para
+    descartar las etiquetas de pedidos ya enviados). Vacío = los campos de siempre."""
     out = []
     url = "https://%s/admin/api/2026-07/orders.json" % shop
     params = {"status": "any", "limit": 250,
@@ -6303,6 +6305,8 @@ def _shopify_orders(shop, token, desde, hasta, deadline=None, max_pages=80, time
               "fields": ("id,order_number,name,total_price,current_total_price,financial_status,"
                          "cancelled_at,line_items,refunds,created_at,shipping_lines,shipping_address,"
                          "checkout_token,checkout_id,cart_token,token,gateway,payment_gateway_names")}
+    if extra_fields:
+        params["fields"] += "," + extra_fields
     headers = {"X-Shopify-Access-Token": token}
     import time as _tsleep
     for _pag in range(max_pages):
@@ -12874,7 +12878,11 @@ def _sku_pedidos_map(email, prog=None):
     _p("Abriendo la caché de pedidos…")
     _sku_ped_load()                        # trae la caché de disco (tras deploy) → 1er sync NO arranca en frío
     _c = _SKU_PED_CACHE.get(email)
-    if _c and (_t.time() - _c[0] < _SKU_PED_TTL):
+    # Una caché vieja (de antes del 09-12-2026) no trae "track" en los pedidos de Shopify → no sabría
+    # cuáles ya están enviados: se trata como vencida y se vuelve a bajar.
+    _c_ok = bool(_c) and all("track" in e for _v in list(_c[1].values())[:200] for e in _v
+                             if e.get("tienda") == "shopify")
+    if _c and _c_ok and (_t.time() - _c[0] < _SKU_PED_TTL):
         _p("Pedidos tomados de la caché (%d) en %.1fs" % (len(_c[1]), _t.time() - _tt0))
         return _c[1]                       # caché fresco → no rebaja Shopify/TN de nuevo
     deadline = _t.time() + 22              # TOPE DURO: el sync NUNCA tarda más de ~22s (antes se colgaba hasta 40min
@@ -12928,20 +12936,20 @@ def _sku_pedidos_map(email, prog=None):
             try:
                 _p("Bajando pedidos de Shopify (últimos 35 días)…")
                 _skus_pk = _skus_map(email)      # packs-variantes (opt-in): sin packs = quantity
+                _SHOP_ESTADO.fallo = None
                 for o in _shopify_orders(tks.get("shop"), tks.get("access_token"), desde, hasta,
-                                         deadline=deadline, max_pages=10, timeout=12):
-                    num = str(o.get("order_number") or o.get("name") or "").replace("#", "").strip()
+                                         deadline=deadline, max_pages=10, timeout=12,
+                                         extra_fields="fulfillments"):
+                    num, ent = _sku_shop_entry(o, _skus_pk)
                     if not num:
                         continue
-                    items = []
-                    for li in (o.get("line_items") or []):
-                        items.append((str(li.get("product_id") or ""), _q_linea(_skus_pk, li),
-                                      li.get("title") or li.get("name") or ""))
-                    sa = _D(o.get("shipping_address"))
-                    cu = o.get("customer") or {}
-                    nom = (sa.get("name") or (((cu.get("first_name") or "") + " " + (cu.get("last_name") or "")).strip()))
-                    mapa.setdefault(num, []).append({"nom": nom, "items": items, "tienda": "shopify"})
+                    mapa.setdefault(num, []).append(ent)
                 _p("Shopify: %d pedidos leídos" % (len(mapa) - _n_tn))
+                try:
+                    if getattr(_SHOP_ESTADO, "fallo", None) == "tiempo":
+                        _p("Shopify cortado por el tope de tiempo: los pedidos más viejos se buscan uno por uno")
+                except Exception:
+                    pass
             except Exception as _e:
                 _p("Shopify falló: %s: %s" % (type(_e).__name__, str(_e)[:90]))
             finally:
@@ -12951,6 +12959,108 @@ def _sku_pedidos_map(email, prog=None):
     _sku_ped_save()                        # persisto a disco → el próximo deploy no arranca frío
     _p("Sync terminado: %d pedidos en %.1fs" % (len(mapa), _t.time() - _tt0))
     return mapa
+
+
+def _sku_shop_track(o):
+    """Nº de seguimiento cargado en Shopify para el pedido ('' si no tiene). Mira los fulfillments
+    que no estén cancelados. Es lo que usa Insertar SKU para descartar etiquetas ya enviadas."""
+    for f in (o.get("fulfillments") or []):
+        if (f.get("status") or "").lower() in ("cancelled", "error", "failure"):
+            continue
+        tn = f.get("tracking_number") or ""
+        if not tn:
+            tns = f.get("tracking_numbers") or []
+            tn = tns[0] if tns else ""
+        if tn:
+            return str(tn)
+    return ""
+
+
+def _sku_shop_entry(o, skus_pk):
+    """(nº, entrada del mapa de Insertar SKU) para un pedido crudo de Shopify."""
+    num = str(o.get("order_number") or o.get("name") or "").replace("#", "").strip()
+    items = []
+    for li in (o.get("line_items") or []):
+        items.append((str(li.get("product_id") or ""), _q_linea(skus_pk, li),
+                      li.get("title") or li.get("name") or ""))
+    sa = _D(o.get("shipping_address"))
+    cu = o.get("customer") or {}
+    nom = (sa.get("name") or (((cu.get("first_name") or "") + " " + (cu.get("last_name") or "")).strip()))
+    return num, {"nom": nom, "items": items, "tienda": "shopify", "track": _sku_shop_track(o)}
+
+
+def _sku_buscar_faltantes(email, nums, mapa, prog=None):
+    """Busca UNO POR UNO, por número, los pedidos de etiquetas que no están en el mapa (pedidos más
+    viejos que lo que alcanzó a bajar el sync, o entrados después de la caché). Los agrega al mapa
+    (y a la caché). Tope de 40 números y ~25 s en total. Devuelve cuántos encontró."""
+    import time as _t
+    nums = [str(n) for n in dict.fromkeys(nums) if n and str(n) not in mapa][:40]
+    if not nums:
+        return 0
+
+    def _p(m):
+        if prog:
+            try:
+                prog(m)
+            except Exception:
+                pass
+    _p("Buscando %d pedido(s) que no estaban en la lista: %s" % (len(nums), ", ".join("#" + n for n in nums[:12])))
+    fin = _t.time() + 25
+    hallados = 0
+    tks = _shop_tokens().get(email)
+    tk = _tn_tokens().get(email)
+    _skus_pk = _skus_map(email)
+    for n in nums:
+        if _t.time() > fin:
+            _p("Búsqueda puntual cortada por tiempo")
+            break
+        if tks and tks.get("access_token"):
+            try:
+                for nombre in (n, "#" + n):
+                    r = requests.get("https://%s/admin/api/2026-07/orders.json" % tks.get("shop"),
+                                     headers={"X-Shopify-Access-Token": tks.get("access_token")},
+                                     params={"name": nombre, "status": "any", "limit": 5,
+                                             "fields": "id,order_number,name,line_items,shipping_address,"
+                                                       "customer,fulfillments,cancelled_at"}, timeout=10)
+                    lst = [o for o in ((r.json() or {}).get("orders") or [])
+                           if str(o.get("order_number") or "") == n] if r.status_code == 200 else []
+                    if lst:
+                        for o in lst:
+                            _num, ent = _sku_shop_entry(o, _skus_pk)
+                            mapa.setdefault(n, []).append(ent)
+                        break
+            except Exception as _e:
+                _p("Shopify #%s: %s" % (n, type(_e).__name__))
+        if tk and tk.get("access_token") and tk.get("store_id"):
+            try:
+                r = requests.get("%s/%s/orders" % (TN_API, tk["store_id"]), headers=_tn_headers(tk["access_token"]),
+                                 params={"q": n, "per_page": 10,
+                                         "fields": "number,products,contact_name,shipping_address,payment_status"},
+                                 timeout=10)
+                d = r.json() if (r.status_code == 200 and r.content) else []
+                for o in (d if isinstance(d, list) else []):
+                    if str(o.get("number")) != n:
+                        continue
+                    items = []
+                    for p in (o.get("products") or []):
+                        nm = p.get("name")
+                        if isinstance(nm, dict):
+                            nm = nm.get("es") or next(iter(nm.values()), "") if nm else ""
+                        items.append(("tn:%s" % p.get("product_id"), _q_linea(_skus_pk, _tn_li(p)), nm or ""))
+                    nom = ((_D(o.get("shipping_address"))).get("name") or o.get("contact_name") or "")
+                    mapa.setdefault(n, []).append({"nom": nom, "items": items, "tienda": "tn"})
+            except Exception as _e:
+                _p("TiendaNube #%s: %s" % (n, type(_e).__name__))
+        if n in mapa:
+            hallados += 1
+    _p("Búsqueda puntual: %d de %d encontrados" % (hallados, len(nums)))
+    if hallados:
+        try:
+            _SKU_PED_CACHE[email] = (_SKU_PED_CACHE.get(email, (_t.time(), {}))[0], mapa)
+            _sku_ped_save()
+        except Exception:
+            pass
+    return hallados
 
 
 def _sku_palabra_principal(paquetes):
@@ -13081,7 +13191,22 @@ def _sku_run(job, data, email):
         total = len(doc)
         st["total"] = total
         _etapa("Leyendo %d etiquetas del PDF…" % total)
-        estampadas = conflicto = sin_pedido = 0
+        # Etiquetas cuyo pedido no vino en el sync (más viejo que lo que alcanzó a bajar, o entró
+        # después de la caché): se buscan una por una por número ANTES de estampar.
+        try:
+            _falt = []
+            for _pg in doc:
+                _tx = _pg.get_text()
+                _nv = ("Bulto" in _tx) and bool(_re_and.search(r"Peso:\s*\d+\s*Gr", _tx, _re_and.I))
+                _pd = _sku_pedido(_tx, _nv)
+                if _pd and str(_pd) not in mapa:
+                    _falt.append(str(_pd))
+            if _falt:
+                _sku_buscar_faltantes(email, _falt, mapa, prog=_etapa)
+        except Exception as _e:
+            _etapa("Búsqueda puntual falló: %s: %s" % (type(_e).__name__, str(_e)[:90]))
+        estampadas = conflicto = sin_pedido = descartadas = 0
+        _desc_nums = []
         detalle = []
         orden = []   # (clave, indice de pagina) -> reordenar por SKU al final (x1, x2, x3...)
         _ultimo_put = 0.0
@@ -13111,6 +13236,13 @@ def _sku_run(job, data, email):
                 conflicto += 1
                 detalle.append({"pedido": ped or "?", "sku": "", "conflicto": True})
                 orden.append(((999998, 0, ""), i)); continue
+            if ent.get("track"):
+                # Pedido YA ENVIADO en Shopify (tiene seguimiento cargado): la etiqueta se SACA del PDF
+                # y no cuenta en PARA EMPAQUETAR (pedido de Cristian 09-12-2026: se mezclaban etiquetas).
+                descartadas += 1
+                _desc_nums.append("#%s" % ped)
+                detalle.append({"pedido": ped or "?", "sku": "", "descartada": True})
+                continue
             items = ent.get("items") or []
             unidades = sum(int(it[1] or 0) for it in items)
             sku = _sku_de_items(items, skus)
@@ -13161,8 +13293,11 @@ def _sku_run(job, data, email):
             pass
         st["done"] = total
         st["stats"] = {"total": total, "estampadas": estampadas,
-                       "conflicto": conflicto, "sin_pedido": sin_pedido}
+                       "conflicto": conflicto, "sin_pedido": sin_pedido,
+                       "descartadas": descartadas, "descartadas_nums": _desc_nums[:60]}
         st["listo"] = True
+        if descartadas:
+            _etapa("Descartadas %d (ya enviadas en Shopify): %s" % (descartadas, ", ".join(_desc_nums[:30])))
         _etapa("¡Listo! %d de %d etiquetas con SKU." % (estampadas, total))
     except Exception as e:
         import traceback as _tb
