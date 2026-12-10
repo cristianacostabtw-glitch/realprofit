@@ -21103,7 +21103,8 @@ _MARCA_CP3_SUBIR = {"id": "gulab+visionpure",
                     "dominios": _MARCA_GULAB["dominios"] + _MARCA_VISIONPURE["dominios"] + _MARCA_LISSEE["dominios"] + _MARCA_MENOVA["dominios"],
                     "igs": _MARCA_GULAB["igs"] + _MARCA_VISIONPURE["igs"],
                     # 27-11 (Cristian): + "11 09 se me para se me mueve" (creado hoy en CP 3, compartido con CP US)
-                    "pixels": _MARCA_GULAB["pixels"] + ["2342096006640948", "3125331414335914"] + _MARCA_LISSEE["pixels"]}   # ARRASCAETA ya esta en Gulab
+                    # 10-12 (Cristian): + "pixeneta" 1906082851057795 (de CP1, compartido a CP 3, conectado a CEPE)
+                    "pixels": _MARCA_GULAB["pixels"] + ["2342096006640948", "3125331414335914", "1906082851057795"] + _MARCA_LISSEE["pixels"]}   # ARRASCAETA ya esta en Gulab
 # 23-11-2026 (Cristian): "tiene que tomar el gasto de la CP asignada que tiene". El GASTO del
 # dashboard de esta cuenta es la CP ENTERA (todas sus campañas), sin filtrar por marca. Con el
 # filtro Gulab el 23-11 sumaba solo "22-11 CBO TEST COCO ACEITIN" (US$21,95 = $38.794) y dejaba
