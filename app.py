@@ -3368,18 +3368,21 @@ _SOLO_DASH = r"""
  var _dSeg=[], _dSegTienda='tn', _dSegWppOn=true;
  function _dSegChip(ok,color){ return ok?'<span style="color:'+color+';font-weight:800">✓</span>':'<span style="color:#3a4757">—</span>'; }
  function _dSegRender(){ var res=document.getElementById('rp-d-segres'); if(!res)return;
-   var STORE=(_dSegTienda==='shopify'?'Shopify':'TiendaNube');
+   var _nsh=_dSeg.filter(function(o){return o.tienda==='shopify';}).length, _ntn=_dSeg.length-_nsh, _mix=(_nsh>0&&_ntn>0);
+   var STORE=_mix?'la tienda':(_dSegTienda==='shopify'?'Shopify':'TiendaNube');
    var r={ambos:0,solo_tn:0,solo_wpp:0,nada:0}; _dSeg.forEach(function(o){ if(o.tn&&o.wpp)r.ambos++; else if(o.tn)r.solo_tn++; else if(o.wpp)r.solo_wpp++; else r.nada++; });
    var _vis=_dSeg.filter(function(o){ return !o.tn || (_dSegWppOn && !o.wpp); });   // en la tabla, SOLO las que faltan
    var _nflex=_dSeg.filter(function(o){return o.carrier==='envialo';}).length, _nand=_dSeg.length-_nflex;
    var filas=_vis.map(function(o){ var _fx=(o.carrier==='envialo'||o.carrier==='rpflex'); var tpl=_fx?('⚡ flex · '+(o.unidades||0)+'u'):((o.unidades>=2)?('combo · '+o.unidades+'u'):(o.unidades==1?'simple · 1u':'—'));
      var st=!o.wa_id?' <span style="color:#fb7185;font-size:10px">sin tel</span>':'';
+     if(_mix) st+=(o.tienda==='shopify'?' <span style="color:#a78bfa;font-size:10px">Shopify</span>':' <span style="color:#5aa2f5;font-size:10px">TN</span>');
      return '<tr><td style="padding:8px;border-top:1px solid #141c2a;color:#cbd5e1;font-weight:700">#'+_dEsc(o.num)+'</td>'
        +'<td style="padding:8px;border-top:1px solid #141c2a;color:#e7edf5">'+_dEsc(o.nombre||'')+st+'</td>'
        +'<td style="padding:8px;border-top:1px solid #141c2a;color:#8493a8;font-size:11px">'+_dEsc(tpl)+'</td>'
        +'<td style="padding:8px;border-top:1px solid #141c2a;text-align:center">'+_dSegChip(o.tn,'#5aa2f5')+'</td>'
        +(_dSegWppOn?('<td style="padding:8px;border-top:1px solid #141c2a;text-align:center">'+_dSegChip(o.wpp,'#34d399')+'</td>'):'')+'</tr>'; }).join('');
    var al='';
+   if(_mix) al+='<div style="color:#8fbdf5;font-size:12px;margin-bottom:4px">🛍️🟦 PDF mezclado de tiendas: <b>'+_nsh+' de Shopify</b> y <b>'+_ntn+' de TiendaNube</b> — a cada pedido se le carga el seguimiento en SU tienda.</div>';
    if(_nflex&&_nand) al+='<div style="color:#c4b5fd;font-size:12px;margin-bottom:4px">📦 PDF mezclado: <b>'+_nand+' de Andreani</b> y <b>'+_nflex+' de Envialo Flex</b> — a cada uno le va su link y su plantilla.</div>';
    else if(_nflex) al+='<div style="color:#c4b5fd;font-size:12px;margin-bottom:4px">⚡ Etiquetas de <b>Envialo Flex</b> — link de RedChat y plantilla <b>seguimiento_flex</b> (avisa 24/48 hs).</div>';
    if(r.ambos>0) al+='<div style="color:#f0b429;font-size:12px;margin-bottom:4px">⚠ '+r.ambos+' ya enviados por WhatsApp Y '+STORE+' — se descartan, no se repiten.</div>';
@@ -3393,11 +3396,11 @@ _SOLO_DASH = r"""
      +'<th style="text-align:left;padding:8px;color:#5b6b82;font-size:10px;text-transform:uppercase">Pedido</th>'
      +'<th style="text-align:left;padding:8px;color:#5b6b82;font-size:10px;text-transform:uppercase">Cliente</th>'
      +'<th style="text-align:left;padding:8px;color:#5b6b82;font-size:10px;text-transform:uppercase">Plantilla</th>'
-     +'<th style="text-align:center;padding:8px;color:#5aa2f5;font-size:10px;text-transform:uppercase">'+(_dSegTienda==='shopify'?'Shopify':'TN')+'</th>'
+     +'<th style="text-align:center;padding:8px;color:#5aa2f5;font-size:10px;text-transform:uppercase">'+(_mix?'Tienda':(_dSegTienda==='shopify'?'Shopify':'TN'))+'</th>'
      +(_dSegWppOn?'<th style="text-align:center;padding:8px;color:#34d399;font-size:10px;text-transform:uppercase">WPP</th>':'')+'</tr></thead><tbody>'+filas+'</tbody></table></div>'
      +'<div style="padding:12px 14px;display:flex;gap:9px;flex-wrap:wrap;border-top:1px solid #1a2333">'
        +(_dSegWppOn?('<button onclick="rpDSeg(\'wpp\')" style="'+b+';background:linear-gradient(160deg,#1f8f4e,#166b3a);color:#dcfce7">🟢 Enviar por WPP</button>'):'')
-       +'<button onclick="rpDSeg(\'tn\')" style="'+b+';background:linear-gradient(160deg,#2563a8,#1c4a80);color:#dbeafe">'+(_dSegTienda==='shopify'?'🛍️ Enviar por Shopify':'🔵 Enviar por TN')+'</button>'
+       +'<button onclick="rpDSeg(\'tn\')" style="'+b+';background:linear-gradient(160deg,#2563a8,#1c4a80);color:#dbeafe">'+(_mix?'🛍️ Enviar a las tiendas':(_dSegTienda==='shopify'?'🛍️ Enviar por Shopify':'🔵 Enviar por TN'))+'</button>'
        +'<button onclick="rpDSeg(\'tn\',true)" style="'+b+';background:#3a2d0e;color:#fde68a;border:1px solid #6b551c">🧪 Probar 1</button>'
        +(_dSegWppOn?('<button onclick="rpDSeg(\'todos\')" style="'+b+';background:#232d3d;color:#e7edf5">⚪ Enviar en Todos</button>'):'')
        +(_dSegWppOn?('<button onclick="rpDSeg(\'wpp\',false,true)" style="'+b+';background:#2a0f2e;color:#f5d0fe;border:1px solid #6b2c74">🔁 Reenviar TODOS por WPP</button>'):'')
@@ -16822,12 +16825,33 @@ def _seg_leer_run(job, items, email, tienda, store, hdr):
     try:
         nums = [it["pedido"] for it in items]
         mapa = _seg_mapa_orders_shopify(email, nums) if tienda == "shopify" else _seg_mapa_orders(store, hdr, nums)
+        # 10-12-2026 (Cristian): PDF MEZCLADO Shopify + TiendaNube. Lo que no esta en la tienda elegida
+        # se busca en la OTRA (si esta conectada) y cada pedido queda marcado con SU tienda: el envio
+        # le carga el seguimiento a cada uno en la suya. Antes los de la otra tienda salian "sin tel".
+        de = {str(n): tienda for n in mapa}
+        _falt = [n for n in nums if n not in mapa]
+        if _falt:
+            try:
+                if tienda == "shopify":
+                    _s2, _h2 = _seg_tn_store(email) or (None, None)
+                    _m2 = _seg_mapa_orders(_s2, _h2, _falt) if _s2 else {}
+                    _otra = "tn"
+                else:
+                    _m2 = _seg_mapa_orders_shopify(email, _falt) if _seg_shop_conn(email)[0] else {}
+                    _otra = "shopify"
+                for _n, _o in (_m2 or {}).items():
+                    if _n in _falt and _n not in mapa:
+                        mapa[_n] = _o
+                        de[str(_n)] = _otra
+            except Exception:
+                pass
         wpp_env = _wa_seg_all().get(email, {})
         pedidos = []
         n_tn = n_wpp = n_ambos = n_falta = 0
         for it in items:
             o = mapa.get(it["pedido"]) or {}
-            if tienda == "shopify":
+            t_o = de.get(str(it["pedido"]), tienda)
+            if t_o == "shopify":
                 cust = o.get("customer") or {}
                 _st = " ".join((s.get("title") or "") for s in (o.get("shipping_lines") or [])).lower()
                 nombre = (((cust.get("first_name") or "") + " " + (cust.get("last_name") or "")).strip()
@@ -16860,7 +16884,7 @@ def _seg_leer_run(job, items, email, tienda, store, hdr):
                 "url": _seg_url_track(it), "carrier": it.get("carrier") or "andreani",
                 "wa_id": _seg_e164(tel) if tel else "", "unidades": u,
                 "order_id": oid, "fo_id": fo_id, "es_sucursal": es_suc,
-                "tn": tn_ok, "wpp": wpp_ok, "match": match, "tienda": tienda,
+                "tn": tn_ok, "wpp": wpp_ok, "match": match, "tienda": t_o,
             })
             _SEG_JOBS[job]["done"] = len(pedidos)
             if len(pedidos) % 5 == 0:
@@ -18367,6 +18391,8 @@ def _sege_run(job, token) -> None:
         email, canal, tienda = st["email"], st["canal"], st["tienda"]
         pedidos = st.get("pedidos") or []
         es_shop = tienda == "shopify"
+        # PDF mezclado (10-12): la tienda va POR PEDIDO; los viejos sin el dato usan la del job.
+        _es_sh = lambda p: ((p.get("tienda") or tienda) == "shopify")
         log = _sege_log_leer(job)
         canales = (["tienda"] if canal in ("tn", "todos") else []) + (["wpp"] if canal in ("wpp", "todos") else [])
         perdido = {"v": False}
@@ -18390,7 +18416,7 @@ def _sege_run(job, token) -> None:
                         cc["env"] += 1; cc["done"] += 1; st["ok"][cn].append(n)
                     elif t == "SALT":
                         cc["salt"] += 1; cc["done"] += 1; st["ok"][cn].append(n)
-                    elif t in ("U", "P") and not (cn == "tienda" and es_shop):
+                    elif t in ("U", "P") and not (cn == "tienda" and _es_sh(p)):
                         # quedó EN VUELO cuando se cortó: pudo haber salido → no se repite solo.
                         # (Shopify sí se reintenta: el chequeo de tracking lo hace idempotente.)
                         cc["unc"] += 1; cc["done"] += 1; st["unc"][cn].append(n)
@@ -18476,35 +18502,39 @@ def _sege_run(job, token) -> None:
             for p in ya:                        # el lector ya vio el tracking cargado
                 _res("tienda", p["num"], "salt", None)
             items = [p for p in items if not p.get("tn")]
-            if not items and not (es_shop and ya):
-                return
-            if es_shop:
+            # PDF mezclado (10-12): los de Shopify van por Shopify y los de TiendaNube por TiendaNube.
+            sh_items = [p for p in items if _es_sh(p)]
+            tn_items = [p for p in items if not _es_sh(p)]
+            sh_ya = [p for p in ya if _es_sh(p)]
+            if sh_items or sh_ya:
                 ctx = _sege_shop_ctx(email)
                 if not ctx:
-                    for p in items:
+                    for p in sh_items:
                         _res("tienda", p["num"], "fail", "Shopify no conectado")
+                else:
+                    for i in range(0, len(sh_items), 25):          # de a 25: 1 consulta + 25 envíos en paralelo
+                        if perdido["v"] or apagado["v"]:
+                            return
+                        trozo = sh_items[i:i + 25]
+                        info = _sege_shop_lote(ctx, trozo)
+                        _correr("tienda", trozo, lambda p, info=info: _sege_shop_uno(ctx, p, info.get(str(p.get("order_id"))), _al_ebook), 6)
+                    if sh_ya:
+                        # tracking ya cargado: sólo falta cerrar el FO digital (ebook). Secundario e
+                        # idempotente: no reclama ni anota en el log del seguimiento.
+                        try:
+                            _sege_shop_ebooks_de(ctx, sh_ya, _al_ebook, seguir=lambda: not (
+                                perdido["v"] or apagado["v"] or job in _SEGE_PARAR or _sege_apagando()))
+                        except Exception as e:
+                            _al_ebook({"num": ""}, 0, [_sege_err(e)])
+            if tn_items:
+                if perdido["v"] or apagado["v"]:
                     return
-                for i in range(0, len(items), 25):          # de a 25: 1 consulta + 25 envíos en paralelo
-                    if perdido["v"] or apagado["v"]:
-                        return
-                    trozo = items[i:i + 25]
-                    info = _sege_shop_lote(ctx, trozo)
-                    _correr("tienda", trozo, lambda p: _sege_shop_uno(ctx, p, info.get(str(p.get("order_id"))), _al_ebook), 6)
-                if ya:
-                    # tracking ya cargado: sólo falta cerrar el FO digital (ebook). Secundario e
-                    # idempotente: no reclama ni anota en el log del seguimiento.
-                    try:
-                        _sege_shop_ebooks_de(ctx, ya, _al_ebook, seguir=lambda: not (
-                            perdido["v"] or apagado["v"] or job in _SEGE_PARAR or _sege_apagando()))
-                    except Exception as e:
-                        _al_ebook({"num": ""}, 0, [_sege_err(e)])
-            else:
-                ctx = _sege_tn_ctx(email)
-                if not ctx:
-                    for p in items:
+                ctx_tn = _sege_tn_ctx(email)
+                if not ctx_tn:
+                    for p in tn_items:
                         _res("tienda", p["num"], "fail", "TiendaNube no conectado")
                     return
-                _correr("tienda", items, lambda p: _sege_tn_uno(ctx, p), 3)   # TN: ~2 req/s, con reintento ante 429
+                _correr("tienda", tn_items, lambda p: _sege_tn_uno(ctx_tn, p), 3)   # TN: ~2 req/s, con reintento ante 429
 
         def _canal_wpp(gate=False):
             items = trabajos.get("wpp") or []
@@ -18727,10 +18757,12 @@ def pf_despachos_seg_lanzar():
         if not lote:
             return jsonify({"ok": False, "msg": "no hay pedidos para enviar"})
         tienda = "shopify" if any(p.get("tienda") == "shopify" for p in lote) else "tn"
+        # PDF mezclado (10-12): cada pedido trae SU tienda → se chequean las dos si hay de las dos.
+        _ts_lote = {("shopify" if (p.get("tienda") or tienda) == "shopify" else "tn") for p in lote}
         if canal in ("tn", "todos"):
-            if tienda == "shopify" and not _seg_shop_conn(email)[0]:
+            if "shopify" in _ts_lote and not _seg_shop_conn(email)[0]:
                 return jsonify({"ok": False, "msg": "Shopify no está conectado (Integraciones)"})
-            if tienda == "tn" and not (_seg_tn_store(email) or (None, None))[0]:
+            if "tn" in _ts_lote and not (_seg_tn_store(email) or (None, None))[0]:
                 return jsonify({"ok": False, "msg": "TiendaNube no está conectada (Integraciones)"})
         if canal in ("wpp", "todos"):
             c = _wa_conf(email) or {}
