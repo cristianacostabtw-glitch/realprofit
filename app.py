@@ -36797,15 +36797,22 @@ function _carrBarDone(env,salt,fail){ var box=document.getElementById('cmsg2'); 
  box.innerHTML='<span style="color:#6ee7a8;font-weight:800">&#9989; Listo &middot; '+env+' enviados'+(salt?(' &middot; '+salt+' ya estaban'):'')+x+'</span>';
 }
 var _lastMsgN=-1, _lastMsgId='', _lastSig='';
-var _btick=0;
+var _btick=0, _chSeq=0, _chApl=0;
 function loadChats(){
  // refresco el estado del boton Bot cada ~30s: si no, la pantalla quedaba mostrando OFF
  // aunque el bot estuviera encendido (se pintaba una sola vez, al abrir).
  if((_btick++ % 8)===0){ try{ loadBotTop(); }catch(e){} }
- get('/wa-chats').then(function(r){
-  if(!r.ok)return; CHATS=r.chats||[]; renderList(); updateTitle();
+ // La lista llega SIN mensajes; solo trae los del chat abierto (sel). Asi cada respuesta pesa poco
+ // y el server no se queda sin memoria (antes eran ~28 MB con los mensajes de todos los chats).
+ var _sq=++_chSeq, _sel=SEL;
+ get('/wa-chats'+(_sel?('?sel='+encodeURIComponent(_sel)):'')).then(function(r){
+  if(!r.ok || _sq<_chApl)return; _chApl=_sq;          // una respuesta vieja no pisa a una nueva
+  var nue=r.chats||[];
+  if(SEL){ var _vj=CHATS.filter(function(x){return x.wa_id==SEL;})[0], _nv=nue.filter(function(x){return x.wa_id==SEL;})[0];
+   if(_nv && !_nv.messages && _vj && _vj.messages) _nv.messages=_vj.messages; }   // conservar lo ya cargado
+  CHATS=nue; renderList(); updateTitle();
   if(SEL){ var c=CHATS.filter(function(x){return x.wa_id==SEL;})[0];
-   if(c){ var ms=c.messages||[]; var n=ms.length; var lid=n?(ms[n-1].id||ms[n-1].ts||''):'';
+   if(c && c.messages){ var ms=c.messages||[]; var n=ms.length; var lid=n?(ms[n-1].id||ms[n-1].ts||''):'';
     // firma de estados de los mensajes salientes (enviado/entregado/leído) para refrescar los tildes
     var sig=ms.filter(function(m){return m.dir=='out';}).map(function(m){return (m.status||'')[0]||'';}).join('');
     var typing=(document.getElementById('txt')||{}).value;
@@ -36909,7 +36916,10 @@ function renderList(){
    +'<div class="lt">'+esc(c.last||'')+(c.unread>0?'<span style="float:right;background:var(--teal);color:#fff;border-radius:11px;min-width:20px;height:20px;line-height:20px;text-align:center;font-size:12px;font-weight:700;padding:0 6px">'+c.unread+'</span>':'')+'</div></div></div>';
  }).join('');
 }
-function openChat(wid){ SEL=wid; var c=CHATS.filter(function(x){return x.wa_id==wid;})[0]; if(c){ c.unread=0; try{post('/wa-leido',{wa_id:wid});}catch(e){} renderConv(c); var _ms=c.messages||[]; _lastMsgN=_ms.length; _lastMsgId=_ms.length?(_ms[_ms.length-1].id||_ms[_ms.length-1].ts||''):''; } renderList(); updateTitle(); }
+function openChat(wid){ SEL=wid; var c=CHATS.filter(function(x){return x.wa_id==wid;})[0]; if(c){ c.unread=0; try{post('/wa-leido',{wa_id:wid});}catch(e){}
+  if(c.messages){ renderConv(c); var _ms=c.messages||[]; _lastMsgN=_ms.length; _lastMsgId=_ms.length?(_ms[_ms.length-1].id||_ms[_ms.length-1].ts||''):''; }
+  else { _lastMsgN=-1; _lastMsgId=''; var _cv=document.getElementById('conv'); if(_cv) _cv.innerHTML='<div class="empty" style="padding:30px;font-size:13px">Cargando conversaci&oacute;n&hellip;</div>'; loadChats(); } }
+ renderList(); updateTitle(); }
 function lastInboundMins(c){
  var last=null; (c.messages||[]).forEach(function(m){ if(m.dir=='in')last=m.ts; });
  if(!last)return 99999;
@@ -38886,6 +38896,23 @@ def wa_webhook():
     return jsonify({"ok": True})
 
 
+# /wa-chats: la lista de chats SIN los mensajes; solo trae los mensajes del chat abierto (?sel=wa_id).
+# Antes mandaba los ultimos 300 mensajes de TODOS los chats en cada respuesta (~28 MB): con dos
+# pestañas pidiendolo a la vez el server pasaba los 2 GB y Render lo reiniciaba (dic 2026).
+# Ademas: un solo armado por vez (candado) y una cache chica por version del archivo, asi varias
+# pestañas o pedidos cruzados no leen wa_chats.json entero en paralelo.
+_WA_LISTA_LOCK = threading.Lock()
+_WA_LISTA_CACHE = {}     # email -> {"ver": str, "lista": [...], "msgs": {wa_id: [...]}}
+
+
+def _wa_chats_ver():
+    try:
+        _stt = WA_CHATS.stat()
+        return "%d|%d" % (_stt.st_mtime_ns, _stt.st_size)
+    except Exception:
+        return ""
+
+
 @app.get("/wa-chats")
 def wa_chats():
     email = _user_actual()
@@ -38895,22 +38922,47 @@ def wa_chats():
         _wa_st_asegurar_hilo()
     except Exception:
         pass
-    # ETag por versión del archivo: la pantalla /wa pide esto cada 4 s y cada respuesta pesaba 12,7 MB
-    # aunque no hubiera cambiado nada. Si el archivo no cambió → 304 sin leerlo ni armar nada
-    # (el navegador reusa la respuesta que ya tiene).
-    def _wa_chats_etag():
-        try:
-            _stt = WA_CHATS.stat()
-            import hashlib as _hl
-            return '"%s"' % _hl.sha1(("%s|%d|%d|v1" % (email, _stt.st_mtime_ns, _stt.st_size)).encode()).hexdigest()[:20]
-        except Exception:
+    sel = (request.args.get("sel") or "").strip()
+    # ETag por versión del archivo (+ chat abierto): la pantalla /wa pide esto cada 4 s. Si el archivo
+    # no cambió → 304 sin leerlo ni armar nada (el navegador reusa la respuesta que ya tiene).
+    def _wa_chats_etag(_v=None):
+        _v = _wa_chats_ver() if _v is None else _v
+        if not _v:
             return ""
+        import hashlib as _hl
+        return '"%s"' % _hl.sha1(("%s|%s|%s|v2" % (email, _v, sel)).encode()).hexdigest()[:20]
     _etag = _wa_chats_etag()
     if _etag and _etag in (request.headers.get("If-None-Match") or ""):
         _r304 = Response(status=304)
         _r304.headers["ETag"] = _etag
         _r304.headers["Cache-Control"] = "private, no-cache"
         return _r304
+    with _WA_LISTA_LOCK:
+        _c = _WA_LISTA_CACHE.get(email)
+        if not (_c and _c.get("ver") == _wa_chats_ver() and (not sel or sel in _c.get("msgs", {}))):
+            _c = _wa_chats_armar(email, sel, _c)
+            _WA_LISTA_CACHE[email] = _c
+        lista, sel_msgs, _ver = _c["lista"], (_c["msgs"].get(sel) if sel else None), _c["ver"]
+    out = []
+    for it in lista:
+        if sel and it.get("wa_id") == sel and sel_msgs is not None:
+            it = dict(it)
+            it["messages"] = sel_msgs
+        out.append(it)
+    _resp = jsonify({"ok": True, "chats": out})
+    _etag = _wa_chats_etag(_ver)             # la version con la que se ARMO la lista (no la de ahora)
+    if _etag:
+        _resp.headers["ETag"] = _etag
+        _resp.headers["Cache-Control"] = "private, no-cache"
+    return _resp
+
+
+def _wa_chats_armar(email, sel, previo):
+    """Lee wa_chats una vez y arma la lista liviana. Guarda los mensajes del chat `sel` (y conserva los
+    de otros chats ya pedidos si el archivo no cambio). Se llama con _WA_LISTA_LOCK tomado."""
+    # La version se toma ANTES de leer: si alguien escribe mientras tanto, la proxima vuelta ve otra
+    # version y vuelve a leer (nunca queda una lista vieja marcada como nueva).
+    ver = _wa_chats_ver()
     emap = _wa_chats_all().get(email, {})
     # ETIQUETA DE CAMPAÑA: el chat entra al filtro "Reseña" apenas la plantilla esta en el
     # chat, sin esperar a que el cliente conteste. Asi se ve a quien se le mando y quien
@@ -38928,6 +38980,10 @@ def wa_chats():
         _todo = _wa_chats_all()
         _todo[email] = emap
         _wa_save_chats(_todo)
+        _todo = None
+    sel_msgs = {}
+    if previo and previo.get("ver") == ver:  # mismo archivo: conservar los chats ya pedidos (max 20)
+        sel_msgs = dict(list(previo.get("msgs", {}).items())[-20:])
     out = []
     for wid, conv in emap.items():
         msgs = conv.get("messages", [])
@@ -39000,17 +39056,17 @@ def wa_chats():
 
 
 
-                    "etiqueta": ("" if (conv.get("etiqueta") == "transferencia" and conv.get("pedido_shopify")) else (conv.get("etiqueta") or "")),
-                    "messages": apimsgs[-300:]})
+                    "etiqueta": ("" if (conv.get("etiqueta") == "transferencia" and conv.get("pedido_shopify")) else (conv.get("etiqueta") or ""))})
+        if sel and wid == sel:
+            sel_msgs[wid] = apimsgs[-300:]
     # Orden NORMAL por fecha: el chat con actividad más reciente arriba. Los derivados NO se
     # fijan arriba — si no llega nada nuevo bajan solos; el chip rojo alcanza para ubicarlos.
     out.sort(key=lambda x: x.get("ts", ""), reverse=True)
-    _resp = jsonify({"ok": True, "chats": out})
-    _etag = _wa_chats_etag()                 # después del posible guardado de etiquetas
-    if _etag:
-        _resp.headers["ETag"] = _etag
-        _resp.headers["Cache-Control"] = "private, no-cache"
-    return _resp
+    if sel and sel not in sel_msgs:
+        sel_msgs[sel] = None                 # chat sin mensajes del API: no volver a leer por el
+    emap = None
+    _mem_soltar()                            # se leyó wa_chats entero: soltar esa memoria
+    return {"ver": ver, "lista": out, "msgs": sel_msgs}
 
 
 @app.post("/wa-leido")
