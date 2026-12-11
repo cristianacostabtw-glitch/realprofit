@@ -25220,10 +25220,17 @@ def pf_ads_identidad():
     igs = [{"id": i["id"], "name": "@" + (i.get("username") or "")} for i in lst("instagram_accounts", "id,username")]
     # Páginas: las que conectaste (me/accounts) + las promocionables de la cuenta. Sin nombres hardcodeados.
     pages, seen = [], set()
-    for p in (lst_raw("me/accounts", "id,name") + lst("promote_pages", "id,name")):
+    # con el IG de cada pagina; si el token no tiene permiso de Instagram, Meta rechaza el campo → sin el.
+    _mis_pags = lst_raw("me/accounts", "id,name,instagram_business_account{id,username}") or lst_raw("me/accounts", "id,name")
+    for p in (_mis_pags + lst("promote_pages", "id,name")):
         pid = p.get("id")
         if pid and pid not in seen:
             seen.add(pid); pages.append({"id": pid, "name": p.get("name", "") or "Página"})
+        # 10-12-2026 (Cristian): el IG vinculado a cada pagina que ve la app. act_<cuenta>/instagram_accounts
+        # solo trae los IG ya usados en esa cuenta: un IG recien asignado (ej. el de SarLab) no salia.
+        _igp = p.get("instagram_business_account") or {}
+        if _igp.get("id") and not any(str(i.get("id")) == str(_igp["id"]) for i in igs):
+            igs.append({"id": str(_igp["id"]), "name": "@" + (_igp.get("username") or "")})
     if cfg.get("page") and cfg["page"] not in seen:                # la del config, con su NOMBRE REAL
         nm = ""
         try:
