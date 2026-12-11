@@ -22881,6 +22881,17 @@ _ADS_CUENTAS = {
                  "Fórmula en polvo con 7 activos y NAD+ liposomal.\n\n"
                  "\U0001f447 Tocá \"Comprar Ahora\" y descubrí por qué."),
     },
+    "cp17": {
+        # 10-12-2026 (Cristian): cuenta "cp10" (portfolio CP3 2319467322225445, como CP 8 y CP9), con acceso
+        # para el usuario del sistema de CP1. USD. Al 10-12 sin metodo de pago. Config copiada de CP9.
+        # El gasto del dashboard se suma solo si el id tambien esta en META_ACTS_EXTRA (Render).
+        "portfolio": "CP3",
+        "nombre": "cp10", "ad_account": "2459056004627851", "token_env": "META_TOKEN",
+        "page": "1175786222292931", "pixel": "1592535622574011", "ig": "17841415440483313",  # IG @noxalab.ar
+        "landing": "https://noxalab-arg.myshopify.com/products/noxalab",
+        "titulo": "+10.000 Hombres Usan NoxaLab \U0001f4aa", "subtitulo": "Ultimas unidades", "presupuesto": 35,
+        "copy": "",          # se completa abajo con el MISMO copy de CP9 (cp12)
+    },
     "cp10": {
         "portfolio": "CP 3", "solo_para": ["farmalab.contacto@gmail.com"],
         "nombre": "CP USD NUEVA", "ad_account": "1134833092375782", "token_env": "META_TOKEN_CP3",
@@ -22943,6 +22954,7 @@ _ADS_CUENTAS = {
                  "👇 Tocá \"Comprar\" y conocé Dental White."),
     },
 }
+_ADS_CUENTAS["cp17"]["copy"] = _ADS_CUENTAS["cp12"]["copy"]     # cp10 (10-12) usa el copy de CP9
 
 
 _ads_local = threading.local()   # token del usuario que lanzó la subida (por thread), para no cruzar cuentas
