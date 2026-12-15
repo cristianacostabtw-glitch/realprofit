@@ -21139,11 +21139,17 @@ _MARCA_VITRA = {"id": "vitra", "paginas": ["1466138183256291"],
 _MARCA_ARTILEX = {"id": "artilex", "paginas": ["1466138183256291"],
                   "dominios": ["artilexoficial.myshopify.com", "vuypzb-92.myshopify.com"],
                   "igs": ["17841463841376035"], "pixels": ["4711012789217557"]}
+# 14-12-2026 (Cristian): ORALAB FRESH (gotas para el aliento, Shopify oralabfresh) se sube desde farmalab con el
+# token de CP 3: le asigno la pagina "Oralab Fresh". El IG @oralabfresh.ar es el MISMO id de siempre (ex gulab /
+# lissee / artilex), vinculado a la pagina "Gulab Argentina". Sin pixel propio todavia.
+_MARCA_ORALAB = {"id": "oralab", "paginas": ["1479371838598747"],
+                 "dominios": ["oralabfresh.myshopify.com", "11raba-0i.myshopify.com"],
+                 "igs": ["17841463841376035"], "pixels": []}
 # Cristian (21-11): al token de CP 3 le asigno Gulab Y VisionPure → en Subir ADS de esta cuenta se
 # lanza para las dos. El GASTO del dashboard de Gulab sigue siendo solo el de Gulab (asignacion abajo).
 _MARCA_CP3_SUBIR = {"id": "gulab+visionpure",
-                    "paginas": _MARCA_GULAB["paginas"] + _MARCA_VISIONPURE["paginas"] + _MARCA_LISSEE["paginas"] + _MARCA_MENOVA["paginas"] + _MARCA_VITRA["paginas"],
-                    "dominios": _MARCA_GULAB["dominios"] + _MARCA_VISIONPURE["dominios"] + _MARCA_LISSEE["dominios"] + _MARCA_MENOVA["dominios"] + _MARCA_VITRA["dominios"] + _MARCA_ARTILEX["dominios"],
+                    "paginas": _MARCA_GULAB["paginas"] + _MARCA_VISIONPURE["paginas"] + _MARCA_LISSEE["paginas"] + _MARCA_MENOVA["paginas"] + _MARCA_VITRA["paginas"] + _MARCA_ORALAB["paginas"],
+                    "dominios": _MARCA_GULAB["dominios"] + _MARCA_VISIONPURE["dominios"] + _MARCA_LISSEE["dominios"] + _MARCA_MENOVA["dominios"] + _MARCA_VITRA["dominios"] + _MARCA_ARTILEX["dominios"] + _MARCA_ORALAB["dominios"],
                     "igs": _MARCA_GULAB["igs"] + _MARCA_VISIONPURE["igs"] + _MARCA_VITRA["igs"],
                     # 27-11 (Cristian): + "11 09 se me para se me mueve" (creado hoy en CP 3, compartido con CP US)
                     # 10-12 (Cristian): + "pixeneta" 1906082851057795 (de CP1, compartido a CP 3, conectado a CEPE)
