@@ -39088,11 +39088,47 @@ def wa_leido():
     if not email:
         return jsonify({"ok": False})
     wid = (request.form.get("wa_id") or "").strip()
+    # LIVIANO (14-12-2026): antes cada clic en un chat leía wa_chats.json ENTERO para ver si tenía
+    # no leídos y, si tenía, lo volvía a leer al guardar. Con alguien abriendo chats cada 2-3 s
+    # mientras corría el SKU, los 2 workers pasaron los 2 GB y Render mató el server (OOM, 21:45 y
+    # 21:48). Ahora se mira la lista ya armada en memoria (la de /wa-chats):
+    #  - si ese chat ya está en 0 y la lista es de la versión actual del archivo → no se toca nada;
+    #  - si tiene no leídos → se guarda SOLO ese campo por la fusión de siempre (_wa_save_chats: relee
+    #    el disco y une; los mensajes y el resto de los campos quedan como están en disco).
+    # Si la lista en memoria no conoce el chat, se hace como antes.
+    if not wid:
+        return jsonify({"ok": True})
+    _it = None
+    _ver_ok = False
+    try:
+        _c = _WA_LISTA_CACHE.get(email) or {}
+        _ver_ok = bool(_c.get("ver")) and _c.get("ver") == _wa_chats_ver()
+        for _x in (_c.get("lista") or []):
+            if _x.get("wa_id") == wid:
+                _it = _x
+                break
+    except Exception:
+        _it = None
+    if _it is not None:
+        _u = _it.get("unread") or 0
+        if not _u:
+            if _ver_ok:
+                return jsonify({"ok": True})
+        else:
+            _orig = _json.dumps({"unread": _u}, ensure_ascii=False, sort_keys=True, default=str)
+            _wa_save_chats({email: {wid: {"unread": 0, "_o": _orig}}})
+            try:
+                _it["unread"] = 0
+            except Exception:
+                pass
+            return jsonify({"ok": True})
     chats = _wa_chats_all()
     conv = (chats.get(email) or {}).get(wid)
     if conv and conv.get("unread"):
         conv["unread"] = 0
         _wa_save_chats(chats)
+    chats = None
+    _mem_soltar()
     return jsonify({"ok": True})
 
 
