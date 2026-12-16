@@ -850,6 +850,7 @@ _SOLO_DASH = r"""
    <button onclick="rpDOpenSku()" style="display:inline-flex;align-items:center;gap:8px;background:linear-gradient(160deg,#3b3a8f,#2c2b6b);border:1px solid #3a3a86;color:#dcdcff;border-radius:11px;padding:10px 16px;font-size:13px;font-weight:700;cursor:pointer"><span class="material-symbols-outlined" style="font-size:17px">qr_code_2</span>Insertar SKU</button>
    <button onclick="rpDOpenPart()" style="display:inline-flex;align-items:center;gap:8px;background:linear-gradient(160deg,#1d5f52,#154a41);border:1px solid #1f6b5c;color:#c9f5e8;border-radius:11px;padding:10px 16px;font-size:13px;font-weight:700;cursor:pointer"><span class="material-symbols-outlined" style="font-size:17px">content_cut</span>Separar / unir</button>
    <button onclick="rpDOpenXls()" style="display:inline-flex;align-items:center;gap:8px;background:linear-gradient(160deg,#7a5a1e,#5e4516);border:1px solid #8a6722;color:#ffe9bf;border-radius:11px;padding:10px 16px;font-size:13px;font-weight:700;cursor:pointer" title="Cuando Andreani rechaza la planilla entera: la partís y subís las partes de a una"><span class="material-symbols-outlined" style="font-size:17px">table_view</span>Partir Excel Andreani</button>
+   <button onclick="rpDOpenRcOc()" title="Sub&iacute; el PDF de Andreani y se ocultan en RedChat esas &oacute;rdenes (las que no est&eacute;n en RedChat se saltean)" style="display:inline-flex;align-items:center;gap:8px;background:linear-gradient(160deg,#8f2b2b,#6b1f1f);border:1px solid #a33a3a;color:#ffdede;border-radius:11px;padding:10px 16px;font-size:13px;font-weight:700;cursor:pointer"><span class="material-symbols-outlined" style="font-size:17px">visibility_off</span>Ocultar en RedChat</button>
    <button onclick="rpDOpenSeg()" style="display:inline-flex;align-items:center;gap:8px;background:linear-gradient(160deg,#b23a55,#8f2c44);border:1px solid #a23650;color:#ffe0e7;border-radius:11px;padding:10px 16px;font-size:13px;font-weight:700;cursor:pointer"><span class="material-symbols-outlined" style="font-size:17px">local_shipping</span>Enviar seguimiento</button>
   </div>
   <div id="rp-d-status" style="color:#34d399;font-size:12.5px;font-weight:600;min-height:18px;margin:2px 2px 10px"></div>
@@ -872,6 +873,17 @@ _SOLO_DASH = r"""
    </div>
    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:13px 15px;color:#8493a8;font-size:12.5px;border-top:1px solid #1a2333"><span id="rp-d-cnt">&mdash;</span><span style="color:#5b6b82">Solo ventas pagadas &middot; no despachadas.</span></div>
   </div>
+ </div>
+</div>
+<div id="rp-d-rcocov" style="position:fixed;inset:0;z-index:100002;background:rgba(4,8,14,.72);display:none;align-items:center;justify-content:center;padding:20px;font-family:system-ui,-apple-system,sans-serif" onclick="if(event.target===this)rpDCloseRcOc()">
+ <div style="width:100%;max-width:560px;max-height:88vh;overflow:auto;background:#0e1521;border:1px solid #1a2333;border-radius:18px;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.6)">
+  <div style="display:flex;align-items:flex-start;gap:12px">
+   <div style="width:40px;height:40px;border-radius:11px;background:#2a1214;border:1px solid #5b2328;display:flex;align-items:center;justify-content:center;flex:none"><span class="material-symbols-outlined" style="color:#f87171;font-size:20px">visibility_off</span></div>
+   <div style="flex:1;min-width:0"><div style="font-size:16px;font-weight:800;color:#f1f5f9">Ocultar en RedChat</div><div style="color:#8493a8;font-size:12.5px;margin-top:3px;line-height:1.45">Sub&iacute; el PDF de etiquetas de <b style="color:#cbd5e1">Andreani</b>: las &oacute;rdenes que est&eacute;n en RedChat <b style="color:#cbd5e1">por empaquetar</b> se ocultan solas, sin preguntar. Las que no est&eacute;n (TiendaNube, otra tienda, ya pagadas) se saltean y te las listo.</div></div>
+   <button onclick="rpDCloseRcOc()" style="flex:none;background:#111c2b;border:1px solid #1a2333;color:#cbd5e1;width:32px;height:32px;border-radius:9px;cursor:pointer">&#10005;</button>
+  </div>
+  <label style="display:block;margin-top:18px;border:1.5px dashed #5b2328;border-radius:14px;padding:30px 18px;text-align:center;cursor:pointer"><input type="file" accept="application/pdf" style="display:none" onchange="rpDUpRcOc(this)"><span class="material-symbols-outlined" style="color:#7f5560;font-size:30px;display:block">upload_file</span><div style="color:#e7edf5;font-size:14px;font-weight:700;margin-top:6px">Eleg&iacute; el PDF de Andreani</div><div style="color:#8493a8;font-size:12px;margin-top:3px">Se ocultan apenas lo sub&iacute;s</div></label>
+  <div id="rp-d-rcocres" style="margin-top:14px"></div>
  </div>
 </div>
 <div id="rp-d-skuov" style="position:fixed;inset:0;z-index:100002;background:rgba(4,8,14,.72);display:none;align-items:center;justify-content:center;padding:20px;font-family:system-ui,-apple-system,sans-serif" onclick="if(event.target===this)rpDCloseSku()">
@@ -3299,6 +3311,29 @@ _SOLO_DASH = r"""
     +'<div style="display:flex;gap:9px;margin-top:12px;flex-wrap:wrap">'+bot+'</div>'
     +'<div style="color:#6b8b7c;font-size:11.5px;margin-top:9px">'+pie+'</div></div>';
  }
+ // ---- Ocultar en RedChat (16-12-2026): PDF de Andreani -> se ocultan esas órdenes en RedChat ----
+ window.rpDOpenRcOc=function(){ var m=document.getElementById('rp-d-rcocov'); if(m){ m.style.display='flex'; var r=document.getElementById('rp-d-rcocres'); if(r)r.innerHTML=''; } };
+ window.rpDCloseRcOc=function(){ var m=document.getElementById('rp-d-rcocov'); if(m)m.style.display='none'; };
+ window.rpDUpRcOc=function(inp){ var f=inp.files&&inp.files[0]; if(!f)return; var res=document.getElementById('rp-d-rcocres');
+   if(window._rpRcOcUp){ inp.value=''; return; }
+   window._rpRcOcUp=true;
+   var e=function(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;'); };
+   res.innerHTML='<div style="color:#fca5a5;font-size:12.5px;font-weight:600">⏳ Leyendo el PDF y buscando las órdenes en RedChat…</div>';
+   var fd=new FormData(); fd.append('pdf',f);
+   fetch('/pf-despachos-rc-ocultar',{method:'POST',body:fd}).then(function(r){return r.json();}).then(function(j){
+     window._rpRcOcUp=false; inp.value='';
+     if(!j||!j.ok){ res.innerHTML='<div style="background:#2a0f14;border:1px solid #5b1d28;border-radius:12px;padding:13px 15px;color:#fb7185;font-size:12.5px;font-weight:600">❌ '+e((j&&j.msg)||'No se pudo')+'</div>'; return; }
+     var oc=j.ocultadas||[], ne=j.no_esta||[], nd=j.nombre_distinto||[], fa=j.fallaron||[], er=j.errores||[];
+     var h='<div style="background:#0f2a1c;border:1px solid #17492f;border-radius:12px;padding:13px 15px;color:#4ade80;font-size:14px;font-weight:800">✅ '+oc.length+' orden'+(oc.length===1?'':'es')+' oculta'+(oc.length===1?'':'s')+' en RedChat <span style="color:#7fb89a;font-size:12px;font-weight:600">· '+(j.leidas||0)+' etiquetas en el PDF</span></div>';
+     if(oc.length) h+='<div style="color:#8fbfa5;font-size:11.5px;margin-top:7px;line-height:1.6">'+oc.map(function(x){ return '#'+e(x.pedido)+' '+e(x.cliente); }).join(' · ')+'</div>';
+     if(fa.length) h+='<div style="color:#fb7185;font-size:12.5px;font-weight:700;margin-top:11px">❌ '+fa.length+' no se pudieron ocultar: '+fa.map(function(x){ return '#'+e(x.pedido); }).join(', ')+'</div>';
+     if(nd.length) h+='<div style="color:#fbbf24;font-size:12.5px;font-weight:700;margin-top:11px">⚠️ '+nd.length+' con el mismo número pero otro nombre (no las toqué):</div><div style="color:#c9a85a;font-size:11.5px;margin-top:4px;line-height:1.6">'+nd.map(function(x){ return '#'+e(x.pedido)+' PDF: '+e(x.pdf)+' / RedChat: '+e(x.redchat); }).join('<br>')+'</div>';
+     if(ne.length) h+='<div style="color:#94a3b8;font-size:12.5px;font-weight:700;margin-top:11px">'+ne.length+' no están en RedChat por empaquetar (TiendaNube, otra tienda o ya pagadas), salteadas:</div><div style="color:#7d8ba0;font-size:11.5px;margin-top:4px;line-height:1.6">'+ne.map(function(x){ return '#'+e(x.pedido); }).join(', ')+'</div>';
+     if(j.incompleto) h+='<div style="color:#fbbf24;font-size:12px;margin-top:11px">⚠️ No llegué a leer todas las órdenes de RedChat: si falta alguna, subí el PDF de nuevo.</div>';
+     if(er.length) h+='<div style="color:#fb7185;font-size:11.5px;margin-top:9px;line-height:1.5">'+er.map(e).join('<br>')+'</div>';
+     res.innerHTML=h;
+   }).catch(function(x){ window._rpRcOcUp=false; inp.value=''; res.innerHTML='<div style="color:#fb7185;font-size:12.5px;font-weight:600">❌ Error: '+e(x)+'</div>'; });
+ };
  // ---- Modal Insertar SKU ----
  window.rpDOpenSku=function(){ var m=document.getElementById('rp-d-skuov'); if(m){ m.style.display='flex'; var r=document.getElementById('rp-d-skures'); if(r)r.innerHTML=''; } };
  window.rpDCloseSku=function(){ var m=document.getElementById('rp-d-skuov'); if(m)m.style.display='none'; };
@@ -16725,6 +16760,144 @@ def _seg_tienda_auto(email, pedida="") -> str:
     if t == "tn" and hay_tn:
         return "tn"
     return "shopify" if hay_shop else ("tn" if hay_tn else (t or "tn"))
+
+
+def _rc_post(token, path, body, timeout=25):
+    """POST a RedChat (JSON). Mismo manejo de errores que _rc_get (nunca devuelve el token)."""
+    try:
+        r = requests.post(_RC_BASE + path, json=body, timeout=(6, timeout),
+                          headers={"api_access_token": token, "Accept": "application/json"})
+    except Exception as e:
+        raise _RcError("%s: %s" % (type(e).__name__, str(e)[:160]))
+    if r.status_code not in (200, 201):
+        txt = (r.text or "")[:160].replace(token, "***") if token else (r.text or "")[:160]
+        if r.status_code == 401:
+            raise _RcError("HTTP 401: RedChat rechazó el token (copiá de nuevo el Token de acceso "
+                           "de RedChat → Seguridad). Respuesta: %s" % txt)
+        raise _RcError("HTTP %s: %s" % (r.status_code, txt))
+    try:
+        return r.json()
+    except Exception:
+        return {}
+
+
+def _rc_nom_tokens(s) -> set:
+    """Palabras de 3+ letras de un nombre, sin acentos ni mayúsculas (para comparar PDF vs RedChat)."""
+    import unicodedata as _ud
+    s = _ud.normalize("NFKD", str(s or "")).encode("ascii", "ignore").decode().lower()
+    return {w for w in re.findall(r"[a-z]+", s) if len(w) >= 3}
+
+
+@app.post("/pf-despachos-rc-ocultar")
+def pf_despachos_rc_ocultar():
+    """OCULTAR EN REDCHAT las órdenes que ya salieron por Andreani (16-12-2026, pedido de Cristian).
+
+    Subís el PDF de etiquetas de Andreani: se leen los N° Interno, se buscan en RedChat entre las
+    órdenes POR EMPAQUETAR de las tiendas Shopify conectadas y se ocultan SIN PREGUNTAR, con el mismo
+    llamado que usa el botón "Ocultar" de RedChat (POST /operator/logistics/orders/hide).
+
+    Nunca corta todo por un pedido: lo que no está en RedChat por empaquetar (TiendaNube, otra
+    tienda, ya pagado o ya oculto) se SALTEA y se lista. Si el número coincide pero el nombre del
+    destinatario no tiene ninguna palabra en común con el de RedChat, tampoco se oculta (otra tienda
+    con la misma numeración). Con solo_ver=1 hace todo menos ocultar (para probar)."""
+    if not (email := _user_actual()):
+        return jsonify({"ok": False}), 401
+    conf = _rc_conf(email)
+    if not conf:
+        return jsonify({"ok": False, "msg": "Conectá RedChat en Integraciones (Token de acceso) para poder ocultar órdenes."})
+    f = request.files.get("pdf") or (next(iter(request.files.values())) if request.files else None)
+    if not f:
+        return jsonify({"ok": False, "msg": "Subí el PDF de etiquetas de Andreani."})
+    solo_ver = (request.form.get("solo_ver") or "") == "1"
+    import tempfile, time as _t
+    tmp = tempfile.mktemp(suffix=".pdf")
+    f.save(tmp)
+    try:
+        items = _seg_leer_pdf(tmp)
+    except Exception as e:
+        return jsonify({"ok": False, "msg": "No pude leer el PDF (%s: %s)" % (type(e).__name__, str(e)[:80])})
+    finally:
+        try:
+            _os.remove(tmp)
+        except Exception:
+            pass
+    if not items:
+        return jsonify({"ok": False, "msg": "No reconocí ninguna etiqueta en ese PDF."})
+    tok, aid = conf["token"], conf["account_id"]
+    sids = [s for s in (conf.get("store_ids") or []) if s]
+    t0 = _t.time()
+    pend = {}            # order_number -> [órdenes de RedChat por empaquetar]
+    errores = []
+    incompleto = False
+    for sid in sids:
+        page = 1
+        while True:
+            if _t.time() - t0 > 45:
+                incompleto = True
+                break
+            try:
+                j = _rc_get(tok, "/accounts/%s/operator/logistics/orders" % aid,
+                            {"store_id": sid, "shipping_status": "por_empaquetar",
+                             "page": page, "per_page": 25})
+            except _RcError as e:
+                errores.append("Leyendo RedChat (tienda %s, página %s): %s" % (sid, page, e))
+                incompleto = True
+                break
+            lote = j.get("orders") or []
+            for o in lote:
+                n = str(o.get("order_number") or "").strip().lstrip("#")
+                if n and o.get("id"):
+                    pend.setdefault(n, []).append(o)
+            tp = int((j.get("meta") or {}).get("total_pages") or 0)
+            if not lote or page >= tp or page >= 80:
+                break
+            page += 1
+    a_ocultar, no_esta, nombre_dist = [], [], []
+    for it in items:
+        n = str(it.get("pedido") or "").strip().lstrip("#")
+        cands = pend.get(n) or []
+        if not cands:
+            no_esta.append({"pedido": n, "cliente": it.get("dest") or ""})
+            continue
+        tp_pdf = _rc_nom_tokens(it.get("dest"))
+        if tp_pdf:
+            hit = [o for o in cands if tp_pdf & _rc_nom_tokens(o.get("customer_name"))]
+        else:
+            hit = cands if len(cands) == 1 else []
+        if not hit:
+            nombre_dist.append({"pedido": n, "pdf": it.get("dest") or "",
+                                "redchat": cands[0].get("customer_name") or ""})
+            continue
+        for o in hit:
+            a_ocultar.append({"id": o["id"], "pedido": n, "cliente": o.get("customer_name") or "",
+                              "carrier": o.get("carrier") or ""})
+    vistos, unicos = set(), []
+    for x in a_ocultar:
+        if x["id"] not in vistos:
+            vistos.add(x["id"])
+            unicos.append(x)
+    ocultadas, fallaron = [], []
+    if solo_ver:
+        ocultadas = []
+    else:
+        for i in range(0, len(unicos), 50):
+            lote = unicos[i:i + 50]
+            try:
+                r = _rc_post(tok, "/accounts/%s/operator/logistics/orders/hide" % aid,
+                             {"order_ids": [x["id"] for x in lote]})
+                if isinstance(r, dict) and r.get("ok") is False:
+                    errores.append("RedChat no ocultó un lote: %s" % (str(r.get("error") or "sin detalle")[:160]))
+                    fallaron += lote
+                else:
+                    ocultadas += lote
+            except _RcError as e:
+                errores.append("Ocultando en RedChat: %s" % e)
+                fallaron += lote
+    return jsonify({"ok": True, "solo_ver": solo_ver, "leidas": len(items),
+                    "por_empaquetar_rc": sum(len(v) for v in pend.values()),
+                    "a_ocultar": len(unicos), "ocultadas": ocultadas, "fallaron": fallaron,
+                    "no_esta": no_esta, "nombre_distinto": nombre_dist,
+                    "errores": errores, "incompleto": incompleto})
 
 
 @app.post("/pf-despachos-seg-leer")
