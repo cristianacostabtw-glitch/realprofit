@@ -16788,6 +16788,31 @@ def _rc_nom_tokens(s) -> set:
     return {w for w in re.findall(r"[a-z]+", s) if len(w) >= 3}
 
 
+def _rc_cps_pdf(fp) -> dict:
+    """pedido -> CPs de 4 dígitos que figuran en su etiqueta ('PLOTTIER. CP 8316 - NEUQUEN').
+    Es la SEGUNDA prueba del cruce con RedChat: RedChat guarda el nombre del que COMPRÓ y Andreani el
+    del que RECIBE (caso real #13941 del 16-12: compró 'seba dreke', recibe 'ANDRÉS SALDAÑA'). Si el
+    nombre no coincide pero el CP sí, es el mismo pedido."""
+    import fitz
+    out = {}
+    try:
+        doc = fitz.open(fp)
+    except Exception:
+        return out
+    try:
+        for pg in doc:
+            t = pg.get_text()
+            ped = (re.search(r"N[°ºo]?\s*Interno\s*:\s*#?\s*(\d+)", t) or re.search(r"\bId:\s*#?\s*(\d+)", t, re.I)
+                   or re.search(r"Venta:\s*#?\s*(\d+)", t, re.I) or re.search(r"P\s?E\s?D\s?I\s?D\s?O\s*#\s*(\d+)", t))
+            if not ped:
+                continue
+            for cp in re.findall(r"\bCP:?\s*[A-Z]?(\d{4})", t):
+                out.setdefault(ped.group(1), set()).add(cp)
+    finally:
+        doc.close()
+    return out
+
+
 @app.post("/pf-despachos-rc-ocultar")
 def pf_despachos_rc_ocultar():
     """OCULTAR EN REDCHAT las órdenes que ya salieron por Andreani (16-12-2026, pedido de Cristian).
@@ -16814,6 +16839,7 @@ def pf_despachos_rc_ocultar():
     f.save(tmp)
     try:
         items = _seg_leer_pdf(tmp)
+        cps = _rc_cps_pdf(tmp)
     except Exception as e:
         return jsonify({"ok": False, "msg": "No pude leer el PDF (%s: %s)" % (type(e).__name__, str(e)[:80])})
     finally:
@@ -16860,10 +16886,15 @@ def pf_despachos_rc_ocultar():
             no_esta.append({"pedido": n, "cliente": it.get("dest") or ""})
             continue
         tp_pdf = _rc_nom_tokens(it.get("dest"))
-        if tp_pdf:
-            hit = [o for o in cands if tp_pdf & _rc_nom_tokens(o.get("customer_name"))]
-        else:
-            hit = cands if len(cands) == 1 else []
+        cps_pdf = cps.get(n) or set()
+
+        def _cp_rc(o):
+            return re.sub(r"\D", "", str((o.get("destination") or {}).get("postal_code") or ""))[:4]
+        # mismo pedido si coincide alguna palabra del nombre O el CP de la etiqueta
+        hit = [o for o in cands if (tp_pdf & _rc_nom_tokens(o.get("customer_name")))
+               or (cps_pdf and _cp_rc(o) in cps_pdf)]
+        if not hit and not tp_pdf and not cps_pdf and len(cands) == 1:
+            hit = cands
         if not hit:
             nombre_dist.append({"pedido": n, "pdf": it.get("dest") or "",
                                 "redchat": cands[0].get("customer_name") or ""})
