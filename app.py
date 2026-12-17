@@ -3820,7 +3820,7 @@ _SOLO_DASH = r"""
    h+='</tbody></table>'; body.innerHTML=h; rpProdWarn();
    var rf=document.getElementById('rp-prod-ref'); if(rf) rf.onclick=rpProdLoad;
   }).catch(function(){ body.innerHTML='<div style="color:#f87171;font-size:13px;padding:24px 4px">No se pudieron cargar los productos.</div>'; }); }
- if(new URLSearchParams(location.search).get('integ')==='1'){ try{history.replaceState({},'','/');}catch(e){} var _n=0,_t=setInterval(function(){ _n++; var o=document.getElementById('rp-integ-ov'); if(o){ window.rpInteg(true); o.style.display='block'; } if(_n>50)clearInterval(_t); },300); }
+ if(new URLSearchParams(location.search).get('integ')==='1'){ try{history.replaceState({},'','/');}catch(e){} var _n=0,_t=setInterval(function(){ _n++; var o=document.getElementById('rp-integ-ov'); if(o){ clearInterval(_t); window.rpInteg(true); o.style.display='block'; return; } if(_n>50)clearInterval(_t); },300); }
 })();
 </script>
 <script>
@@ -30310,7 +30310,8 @@ def mp_estado():
         # boton conecta esa sin preguntar (11-11-2026: la cuenta de ebooks no sabia cual era).
         import time as _t
         c = _MP_QUIEN.get(email)
-        if c and _t.time() - c[0] < 600:
+        # 17-12: la cache va atada al token: al conectar OTRA cuenta de MP mostraba el nombre viejo
+        if c and _t.time() - c[0] < 600 and len(c) > 2 and c[2] == str(tk.get("access_token") or ""):
             cuenta = c[1]
         else:
             uid = str(tk.get("user_id") or "")
@@ -30324,7 +30325,7 @@ def mp_estado():
             except Exception:
                 pass
             cuenta = (nick + " · ID " + uid) if nick else (("ID " + uid) if uid else "")
-            _MP_QUIEN[email] = (_t.time(), cuenta)
+            _MP_QUIEN[email] = (_t.time(), cuenta, str(tk.get("access_token") or ""))
     return jsonify({"ok": True, "conectado": conectado, "cuenta": cuenta})
 
 
