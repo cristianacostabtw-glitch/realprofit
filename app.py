@@ -7656,6 +7656,56 @@ def pf_congelar_mp():
     return jsonify({"ok": True, "email": email, "pagos": len(guardados), "hasta": hasta})
 
 
+def _mp_bajar_pagos_rango(token, desde, hasta):
+    """Pagos aprobados de MP con date_approved (-03) entre desde y hasta (inclusive), por ventanas
+    de 7 días (si una ventana pasa 9.000 pagos se parte por día) para no chocar el tope de offset
+    de MP (pasados ~10.000 resultados devuelve HTTP 400)."""
+    out = []
+
+    def _uno(d1, d2):
+        offset = 0
+        while True:
+            r = requests.get("https://api.mercadopago.com/v1/payments/search",
+                             headers={"Authorization": "Bearer " + token},
+                             params={"sort": "date_approved", "criteria": "asc", "range": "date_approved",
+                                     "begin_date": d1 + "T00:00:00.000-03:00",
+                                     "end_date": d2 + "T23:59:59.999-03:00",
+                                     "status": "approved", "offset": offset, "limit": 100}, timeout=45)
+            if r.status_code >= 400:
+                raise RuntimeError("MP HTTP %s (%s a %s): %s" % (r.status_code, d1, d2, r.text[:160]))
+            data = r.json(); res = data.get("results") or []
+            total = (data.get("paging") or {}).get("total", 0)
+            if offset == 0 and total > 9000 and d1 != d2:
+                return False
+            for p in res:
+                det = p.get("transaction_details") or {}
+                out.append({
+                    "date_approved": p.get("date_approved"),
+                    "transaction_amount": p.get("transaction_amount"),
+                    "transaction_details": {"net_received_amount": det.get("net_received_amount")},
+                    "fee_details": [{"type": f.get("type"), "amount": f.get("amount")} for f in (p.get("fee_details") or [])],
+                    "installments": p.get("installments"),
+                    "external_reference": p.get("external_reference"),
+                    "payment_method_id": p.get("payment_method_id"),
+                    "payment_type_id": p.get("payment_type_id"),
+                })
+            offset += 100
+            if offset >= total or not res:
+                return True
+
+    d = _dt.date.fromisoformat(desde)
+    fin = _dt.date.fromisoformat(hasta)
+    while d <= fin:
+        e = min(d + _dt.timedelta(days=6), fin)
+        if not _uno(d.isoformat(), e.isoformat()):
+            x = d
+            while x <= e:
+                _uno(x.isoformat(), x.isoformat())
+                x += _dt.timedelta(days=1)
+        d = e + _dt.timedelta(days=1)
+    return out
+
+
 @app.post("/pf-cambiar-mp")
 def pf_cambiar_mp():
     """Cambio de cuenta de MercadoPago. Congela el histórico de la cuenta ACTUAL hasta el día
@@ -7691,35 +7741,29 @@ def pf_cambiar_mp():
     token = (_mp_tokens().get(email) or {}).get("access_token")
     if not token:
         return jsonify({"ok": False, "error": "No hay un MercadoPago conectado para congelar."})
-    fin = hasta + "T23:59:59.999-03:00"
-    guardados, offset = [], 0
+    # 17-12: antes bajaba TODO desde 2020 de un tirón con offset y MP cortaba con HTTP 400 pasados
+    # ~10.000 pagos. Ahora se CONSERVA lo ya congelado (puede ser de otra cuenta de MP) y se baja
+    # SOLO lo que falta, por ventanas de 7 días.
+    cubierto = (_mp_freeze_end(email) or ult_prev) if fr_prev else ""
+    viejos = [p for p in (fr_prev or []) if cubierto and (p.get("date_approved") or "")[:10] <= cubierto]
     try:
-        while True:
-            r = requests.get("https://api.mercadopago.com/v1/payments/search",
-                             headers={"Authorization": "Bearer " + token},
-                             params={"sort": "date_approved", "criteria": "asc", "range": "date_approved",
-                                     "begin_date": "2020-01-01T00:00:00.000-03:00", "end_date": fin,
-                                     "status": "approved", "offset": offset, "limit": 100}, timeout=45)
-            if r.status_code >= 400:
-                return jsonify({"ok": False, "error": "MP HTTP %s" % r.status_code})
-            data = r.json(); res = data.get("results") or []
-            for p in res:
-                det = p.get("transaction_details") or {}
-                guardados.append({
-                    "date_approved": p.get("date_approved"),
-                    "transaction_amount": p.get("transaction_amount"),
-                    "transaction_details": {"net_received_amount": det.get("net_received_amount")},
-                    "fee_details": [{"type": f.get("type"), "amount": f.get("amount")} for f in (p.get("fee_details") or [])],
-                    "installments": p.get("installments"),
-                    "external_reference": p.get("external_reference"),
-                    "payment_method_id": p.get("payment_method_id"),
-                    "payment_type_id": p.get("payment_type_id"),
-                })
-            offset += 100
-            if offset >= (data.get("paging") or {}).get("total", 0) or not res:
-                break
+        if cubierto:
+            desde_baja = _dia_post(cubierto)
+        else:   # sin congelado previo: arrancar desde el primer pago de la cuenta
+            r0 = requests.get("https://api.mercadopago.com/v1/payments/search",
+                              headers={"Authorization": "Bearer " + token},
+                              params={"sort": "date_approved", "criteria": "asc", "range": "date_approved",
+                                      "begin_date": "2020-01-01T00:00:00.000-03:00",
+                                      "end_date": hasta + "T23:59:59.999-03:00",
+                                      "status": "approved", "offset": 0, "limit": 1}, timeout=45)
+            if r0.status_code >= 400:
+                return jsonify({"ok": False, "error": "MP HTTP %s: %s" % (r0.status_code, r0.text[:160])})
+            prim = ((r0.json().get("results") or [{}])[0].get("date_approved") or "")[:10]
+            desde_baja = prim or hasta
+        nuevos = _mp_bajar_pagos_rango(token, desde_baja, hasta) if desde_baja <= hasta else []
     except Exception as e:
-        return jsonify({"ok": False, "error": str(e)[:140]})
+        return jsonify({"ok": False, "error": str(e)[:240]})
+    guardados = viejos + nuevos
     global _MP_FREEZE_CACHE
     allf = _mp_freeze_all(); allf[email] = guardados; _MP_FREEZE_CACHE = allf
     try:
