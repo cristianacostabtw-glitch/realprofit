@@ -7057,6 +7057,12 @@ def _envio_and3_aplica(o, hora) -> bool:
 ENVIO_AND3_SUC = {"a": 6230.49, "b": 7735.31, "c": 8511.25, "d": 8534.44}
 ENVIO_AND3_DOM = {"a": 8749.96, "b": 10061.71, "c": 10991.79, "d": 11536.87,
                   "e": 11570.97, "f": 12640.56}
+# AUMENTO DE ANDREANI (cotizado el 18-12-2026 en pymes.andreani.com, mismo canal hubCotizacion,
+# origen Suc. Merlo, 1.000 g, valor $40.000): 33 CP de todos los escalones, sucursal y domicilio,
+# dieron +6,00% exacto sobre ENVIO_AND3_*. Mismas zonas, mismo 25% de descuento, mismo 1% de
+# seguro. Cristian: rige desde el 18-12 a las 00:00; lo anterior no se reescribe.
+ENVIO_AND4_DESDE = "2026-12-18T00:00"
+ENVIO_AND4_AUMENTO = 1.06
 # Tramos "CP-CP letras": 1ra letra = escalon de sucursal, 2da = de domicilio. Cada tramo abarca
 # solo CP cotizados con el mismo precio, en orden.
 ENVIO_AND3_TRAMOS_TXT = """
@@ -7093,10 +7099,13 @@ def _envio_and3_cod(cp) -> str:
     return mejor
 
 
-def _envio_and3(o, suc) -> float:
-    """Lo que se paga por un envio de Andreani directo (tarifa del 10-11-2026)."""
+def _envio_and3(o, suc, hora=None) -> float:
+    """Lo que se paga por un envio de Andreani directo (tarifa del 10-11-2026, +6% desde
+    ENVIO_AND4_DESDE)."""
     cod = _envio_and3_cod(_rc2_cp4(o))
     t = ENVIO_AND3_SUC[cod[0]] if suc else ENVIO_AND3_DOM[cod[1]]
+    if hora and hora >= ENVIO_AND4_DESDE:
+        t = round(t * ENVIO_AND4_AUMENTO, 2)
     _val = 0.0
     for _k in ("total_price", "current_total_price", "total", "total_amount"):
         try:
@@ -7358,7 +7367,7 @@ def _envio_costo(o) -> int:
     _hora = _envio_hora_ar(o)
     if _envio_and3_aplica(o, _hora):
         # Vuelta a Andreani directo con su tarifa por CP del 10-11-2026: ver ENVIO_AND3_*.
-        return _envio_and3(o, suc)
+        return _envio_and3(o, suc, _hora)
     if _hora and _hora >= ENVIO_RC3_DESDE:
         # Aumento de RedChat/Andreani (~11%), mismas zonas: ver ENVIO_RC3_*.
         return _envio_rc3(o, suc)
@@ -27959,6 +27968,9 @@ def _pf_dia_clave(email, dia) -> str:
     # and3b: en NoxaLab el corte paso al pedido #11093 (06-11), asi que desde ese dia se recalcula.
     if str(dia)[:10] >= ENVIO_AND3_DESDE_PEDIDO_HORA[:10]:
         ck += "|and3b"
+    # AUMENTO ANDREANI +6% (ENVIO_AND4_DESDE): esos dias se recalculan una vez con la tarifa nueva.
+    if str(dia)[:10] >= ENVIO_AND4_DESDE[:10]:
+        ck += "|and4"
     # AUDITORIA 02-11-2026 (pago de MP contado dos veces, envio de Flex/unificados/digitales):
     # los dias desde PF_DIAS_MP2_DESDE se recalculan una vez. Los anteriores no se tocan.
     if str(dia)[:10] >= PF_DIAS_MP2_DESDE:
