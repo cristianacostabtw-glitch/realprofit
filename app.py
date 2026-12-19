@@ -5671,14 +5671,15 @@ _SOLO_DASH = r"""
      <div class="seg"><div class="s on" id="rpa-tc" onclick="rpaTipo('cbo')">CBO<small>en la campa&ntilde;a</small></div><div class="s" id="rpa-ta" onclick="rpaTipo('abo')">ABO<small>por conjunto</small></div></div>
      <label class="sw" id="rpa-sharewrap" onclick="rpaShare()" style="margin-top:13px;display:none"><span class="tk" id="rpa-sharetk"><i></i></span><span style="font-size:13.5px;font-weight:700">Compartir presupuesto entre conjuntos <span style="color:#5b6678;font-weight:500;text-transform:none;letter-spacing:0">(hasta 20% entre s&iacute;, opci&oacute;n de Meta). Apagado = cada conjunto gasta lo suyo (mejor para testear)</span></span></label>
      <div id="rpa-escala" style="margin-top:15px;border-top:1px solid #1a2436;padding-top:14px">
-      <span class="lb">Estrategia de puja</span>
-      <div class="seg">
+      <span class="lb">Estrategia de puja <span id="rpa-estrlb" style="color:#5b6678;font-weight:500;text-transform:none;letter-spacing:0"></span></span>
+      <div class="seg" id="rpa-estrseg">
        <div class="s on" id="rpa-em" onclick="rpaEstr('minimo')">Costo m&aacute;s bajo<small>sin puja</small></div>
        <div class="s" id="rpa-ec" onclick="rpaEstr('costcap')">Objetivo de costo<small>por resultado</small></div>
        <div class="s" id="rpa-eb" onclick="rpaEstr('bidcap')">L&iacute;mite de puja<small>techo por subasta</small></div>
       </div>
       <div id="rpa-pujawrap" style="display:none;margin-top:13px">
        <span class="lb">Pujas <span id="rpa-pujamon" style="color:#5b6678;font-weight:500;text-transform:none;letter-spacing:0">una puja = un conjunto</span></span>
+       <div class="hint" id="rpa-pujaya" style="margin:0 0 10px"></div>
        <div id="rpa-pujalista"></div>
        <button onclick="rpaPujaAdd()" style="background:#16233a;border:1px solid #2f4a6b;color:#8fbdf5;border-radius:10px;padding:10px 15px;font-size:12.5px;font-weight:800;cursor:pointer;margin-top:4px">+ Agregar puja</button>
        <div class="hint" id="rpa-eschint"></div>
@@ -5695,7 +5696,7 @@ _SOLO_DASH = r"""
     <div id="rpa-cjmodo" class="seg" style="margin-bottom:14px;display:none">
      <div class="s on" id="rpa-cjdup" onclick="rpaCj('dup')">Agregar conjunto<small>misma config + tus videos</small></div>
      <div class="s" id="rpa-cjusar" onclick="rpaCj('usar')">A&ntilde;adir al mismo<small>suma los ads a uno</small></div></div>
-    <div id="rpa-cjlista" style="display:none;margin-bottom:13px"><span class="lb" id="rpa-cjlb">Copiar la config de</span><select class="in" id="rpa-cjsel"></select></div>
+    <div id="rpa-cjlista" style="display:none;margin-bottom:13px"><span class="lb" id="rpa-cjlb">Copiar la config de</span><select class="in" id="rpa-cjsel" onchange="rpaCjSel()"></select></div>
     <div id="rpa-cjpresupwrap" style="display:none;margin-bottom:13px"><span class="lb">Presupuesto diario del conjunto (ABO) <span style="color:#5b6678;font-weight:500;text-transform:none;letter-spacing:0">opcional — vac&iacute;o = copia el del conjunto elegido</span></span><input class="in" id="rpa-cjpresup" placeholder="ej: 35" oninput="rpaCalc()"></div>
     <div id="rpa-cjnom" style="margin-bottom:13px"><span class="lb">Nombre del conjunto</span><input class="in" id="rpa-cjnombre" value="CONJUNTO 1" oninput="rpaCalc()"></div>
     <div id="rpa-cjcant" class="row" style="align-items:flex-end">
@@ -5732,7 +5733,7 @@ _SOLO_DASH = r"""
 </div>
 <script>
 (function(){
- var VIDS=0,NCONJ=1,TIPO='cbo',EST='activa',CMP='nueva',CJ='nuevo',CMPS=[],CJS=[],UPLOAD_ID='',REPARTIR=false,VLIST=[],RMAP=[],VMSG='cargados',SHARE=false,ESTR='minimo',MODO='renovacion',PUJAS=[''];
+ var VIDS=0,NCONJ=1,TIPO='cbo',EST='activa',CMP='nueva',CJ='nuevo',CMPS=[],CJS=[],UPLOAD_ID='',REPARTIR=false,VLIST=[],RMAP=[],VMSG='cargados',SHARE=false,ESTR='minimo',MODO='renovacion',PUJAS=[''],PUJ_N=null;
  function $(id){return document.getElementById(id);}
  function opt(a){return a.map(function(o){return '<option value="'+o.v+'">'+o.t+'</option>';}).join('');}
  window.rpAds=function(open){var o=$('rp-ads-ov');if(!o)return;
@@ -5900,7 +5901,8 @@ _SOLO_DASH = r"""
       +'o Meta va a rechazar el anuncio.' : '';
    if(j.ultimo){var u=j.ultimo;if(u.copy)$('rpa-copy').value=u.copy;if(u.titulo)$('rpa-titulo').value=u.titulo;if(u.subtitulo)$('rpa-sub').value=u.subtitulo;if(u.url)$('rpa-url').value=u.url;if(u.presupuesto)$('rpa-presup').value=u.presupuesto;rpaCalc();}});
   fetch('/pf-ads-campanas?cuenta='+k).then(function(r){return r.json();}).then(function(j){CMPS=(j&&j.campanas)||[];
-   $('rpa-cmp').innerHTML=opt(CMPS.map(function(c){return {v:c.id,t:c.name+' · '+(c.cbo?('CBO $'+c.presupuesto):'ABO')};}));});
+   $('rpa-cmp').innerHTML=opt(CMPS.map(function(c){return {v:c.id,t:c.name+' · '+(c.cbo?('CBO $'+c.presupuesto):'ABO')+(c.puja=='bidcap'?' · límite de puja':(c.puja=='costcap'?' · obj. de costo':''))};}));
+   if(CMP=='exist')rpaCmpChange();});
   rpaCalc();};
  window.rpaPresupLb=function(){var e=$('rpa-presuplb');if(!e)return;
    e.textContent=(TIPO=='abo'?'Presupuesto diario por conjunto':'Presupuesto diario')+(MONEDA?(' ('+MONEDA+')'):'');};
@@ -5960,11 +5962,13 @@ _SOLO_DASH = r"""
   if(dec.length===3) return parseFloat(ent+dec)||0;       // 60.000 = miles, no decimal
   return parseFloat(ent+'.'+dec)||0; }
  function _rpMil(n){ return String(n).replace(/\B(?=(\d{3})+(?!\d))/g,'.'); }
+ // En "Añadir al mismo" no se crea conjunto: ahi la puja no pinta nada.
+ function _conPuja(){ return ESTR!='minimo'&&!(CMP=='exist'&&CJ=='usar'); }
  window.rpaPujas=function(){
-  if(ESTR=='minimo') return [];
+  if(!_conPuja()) return [];
   var out=[]; for(var i=0;i<PUJAS.length;i++){ var n=_rpNum(PUJAS[i]); if(n>0) out.push(n); }
   return out; };
- window.rpaNConj=function(){ var p=rpaPujas(); return (ESTR!='minimo'&&p.length)?p.length:NCONJ; };
+ window.rpaNConj=function(){ var p=rpaPujas(); return (_conPuja()&&p.length)?p.length:NCONJ; };
  window.rpaPujaSet=function(i,v){ PUJAS[i]=v; rpaCalc(); };      // NO repinta: perderia el foco
  window.rpaPujaAdd=function(){ PUJAS.push(''); rpaPujaRender(); rpaCalc(); };
  window.rpaPujaDel=function(i){ PUJAS.splice(i,1); if(!PUJAS.length)PUJAS=['']; rpaPujaRender(); rpaCalc(); };
@@ -5979,9 +5983,24 @@ _SOLO_DASH = r"""
   $('rpa-em').classList.toggle('on',e=='minimo');$('rpa-ec').classList.toggle('on',e=='costcap');$('rpa-eb').classList.toggle('on',e=='bidcap');
   $('rpa-pujawrap').style.display=(e=='minimo')?'none':'block';
   if(e!='minimo'&&!PUJAS.length){ PUJAS=['']; }
-  rpaPujaRender(); rpaCalc(); };
+  rpaPujaRender(); rpaPujaModo(); rpaCalc(); };
+ // 19-12 (Cristian): "si uso una campaña existente no me deja agregar una puja más". El bloque de
+ // pujas es UNO solo y se muda: en campaña nueva vive con el presupuesto, en existente debajo del
+ // desplegable. CBO: la estrategia es la de la campaña y no se puede cambiar; ABO: va en el conjunto.
+ window.rpaPujaModo=function(){ var b=$('rpa-escala'); if(!b)return;
+  var ex=(CMP=='exist'), c=ex?CMPS.filter(function(x){return x.id==$('rpa-cmp').value;})[0]:null;
+  var casa=$(ex?'rpa-boxe':'rpa-boxn'); if(b.parentNode!==casa) casa.appendChild(b);
+  var fija=!!(c&&c.cbo);
+  b.style.display=(!ex||(c&&CJ=='dup'&&!(fija&&ESTR=='minimo')))?'block':'none';
+  var sg=$('rpa-estrseg'); sg.style.pointerEvents=fija?'none':''; sg.style.opacity=fija?'.6':'';
+  $('rpa-estrlb').textContent=fija?'la de la campaña (CBO)':'';
+  if(!ex) $('rpa-pujaya').textContent='';
+  if(ex) $('rpa-cjnom').style.display=(CJ=='usar'||ESTR!='minimo')?'none':'block'; };   // con puja, el conjunto se llama como su puja
+ window.rpaCjSel=function(){ var c=CMPS.filter(function(x){return x.id==$('rpa-cmp').value;})[0];
+  var x=CJS.filter(function(k){return k.id==$('rpa-cjsel').value;})[0];
+  if(CMP=='exist'&&CJ=='dup'&&c&&!c.cbo&&x&&x.puja&&x.puja!=ESTR) rpaEstr(x.puja); };
  window.rpaEscalaCalc=function(){
-  var ps=rpaPujas(), nc=rpaNConj(), conPuja=(ESTR!='minimo'), mon=MONEDA?(' '+MONEDA):'';
+  var ps=rpaPujas(), nc=rpaNConj(), conPuja=_conPuja(), usar=(CMP=='exist'&&CJ=='usar'), mon=MONEDA?(' '+MONEDA):'';
   var creat=(MODO=='escala')?rpaPostIds().length:VIDS;        // de donde salen los anuncios
   var eh=$('rpa-eschint');
   if(eh){
@@ -5996,9 +6015,10 @@ _SOLO_DASH = r"""
   var cl=$('rpa-cantlb'); if(cl)cl.textContent=conPuja?'Conjuntos (los ponen las pujas)':'Cantidad de conjuntos';
   var sp=$('rpa-cjcant'); if(sp){ var s2=sp.querySelector('.step'); if(s2){ s2.style.opacity=conPuja?'.45':''; s2.style.pointerEvents=conPuja?'none':''; } }
   var ax=$('rpa-adsx'); if(ax&&MODO=='escala') ax.textContent=creat;
-  if(CMP=='nueva'){
+  if(usar){ var ru=$('rpa-rads'); if(ru) ru.textContent=creat; }
+  else {
    var rc=$('rpa-rconj'); if(rc) rc.textContent=nc;
-   var ra=$('rpa-rads'); if(ra&&!(REPARTIR&&nc>1&&MODO=='renovacion')) ra.textContent=creat*nc;
+   var ra=$('rpa-rads'); if(ra&&!(REPARTIR&&nc>1&&MODO=='renovacion'&&CMP=='nueva')) ra.textContent=creat*nc;
    var rt=$('rpa-rtipo');
    if(rt&&conPuja) rt.textContent=rt.textContent+' · '+(ESTR=='costcap'?'obj. de costo':'límite de puja')
      +(ps.length?(' '+_rpMil(ps[0])+(ps.length>1?(' → '+_rpMil(ps[ps.length-1])):'')):'');
@@ -6008,17 +6028,26 @@ _SOLO_DASH = r"""
  };
  window.rpaTipo=function(t){TIPO=t;$('rpa-tc').classList.toggle('on',t=='cbo');$('rpa-ta').classList.toggle('on',t=='abo');$('rpa-sharewrap').style.display=(t=='abo'?'flex':'none');rpaPresupLb();rpaCalc();};
  window.rpaShare=function(){SHARE=!SHARE;$('rpa-sharetk').classList.toggle('on',SHARE);};
- window.rpaCmp=function(m){CMP=m;$('rpa-cn').classList.toggle('on',m=='nueva');$('rpa-ce').classList.toggle('on',m=='exist');
+ window.rpaCmp=function(m){
+  if(m!=CMP){ if(m=='exist'){PUJ_N={e:ESTR,p:PUJAS};ESTR='minimo';PUJAS=[''];} else if(PUJ_N){ESTR=PUJ_N.e;PUJAS=PUJ_N.p;} }
+  CMP=m;$('rpa-cn').classList.toggle('on',m=='nueva');$('rpa-ce').classList.toggle('on',m=='exist');
   $('rpa-boxn').style.display=m=='nueva'?'block':'none';$('rpa-boxe').style.display=m=='exist'?'block':'none';
   $('rpa-cjmodo').style.display=m=='exist'?'flex':'none';$('rpa-cjctx').textContent=m=='exist'?'en la campaña elegida':'';
-  rpaCj(m=='exist'?'dup':'nuevo');if(m=='exist')rpaCmpChange();rpaCalc();};
- window.rpaCmpChange=function(){var cid=$('rpa-cmp').value;if(!cid)return;$('rpa-cjsel').innerHTML='<option value="">cargando…</option>';rpaAbo();
+  rpaCj(m=='exist'?'dup':'nuevo');if(m=='exist')rpaCmpChange();else rpaEstr(ESTR);rpaCalc();};
+ window.rpaCmpChange=function(){var cid=$('rpa-cmp').value;PUJAS=[''];CJS=[];$('rpa-pujaya').textContent='';
+  var cc=CMPS.filter(function(x){return x.id==cid;})[0];rpaEstr((cc&&cc.cbo&&cc.puja)||'minimo');
+  if(!cid){$('rpa-cjsel').innerHTML='';return;}$('rpa-cjsel').innerHTML='<option value="">cargando…</option>';rpaAbo();
   fetch('/pf-ads-conjuntos?campaign_id='+cid).then(function(r){return r.json();}).then(function(j){
+   if(CMP!='exist'||$('rpa-cmp').value!=cid)return;      // ya eligio otra campaña
    if(!j||!j.ok){$('rpa-cjsel').innerHTML='<option value="">(no pude traer los conjuntos'+(j&&j.msg?': '+j.msg:'')+')</option>';return;}
    CJS=j.conjuntos||[];
    var base=[{v:'',t:'— No copiar (conjunto nuevo) —'}];
    $('rpa-cjsel').innerHTML=opt(base.concat(CJS.map(function(c){return {v:c.id,t:c.name+(c.presupuesto?(' · $'+c.presupuesto):'')};})));
-   rpaAbo();rpaCalc();
+   // Campaña con pujas: arranca copiando el ultimo conjunto activo que ya tiene puja.
+   var cp=CJS.filter(function(k){return k.activo&&k.monto>0;}), est=(cc&&cc.cbo)?ESTR:((cp[0]||{}).puja||ESTR);
+   if(cp.length&&est!='minimo'){ $('rpa-cjsel').value=cp[0].id;
+    $('rpa-pujaya').textContent='Ya tiene: '+cp.map(function(k){return k.monto;}).sort(function(a,b){return a-b;}).map(_rpMil).join(' · ')+(MONEDA?(' '+MONEDA):''); }
+   rpaEstr(est);rpaAbo();
   }).catch(function(){$('rpa-cjsel').innerHTML='<option value="">(error al traer los conjuntos)</option>';});};
  // Muestra el campo de presupuesto por conjunto SOLO cuando la campaña existente es ABO y estás agregando conjunto.
  window.rpaAbo=function(){var w=$('rpa-cjpresupwrap');if(!w)return;
@@ -6030,7 +6059,7 @@ _SOLO_DASH = r"""
   $('rpa-cjlb').textContent=m=='usar'?'Conjunto al que sumar los ads':'Copiar la config de';
   $('rpa-cjhint').innerHTML=(m=='usar')?'Los anuncios se agregan al conjunto elegido (no crea uno nuevo).':(m=='dup')?'Agrega un conjunto con la misma config del elegido + tus videos.':'Cada conjunto lleva 1 anuncio por video.';
   if(window.rpaAbo)rpaAbo();
-  if(m=='usar')NCONJ=1;rpaCalc();};
+  if(m=='usar')NCONJ=1;rpaPujaModo();rpaCalc();};
  window.rpaConj=function(d){NCONJ=Math.max(1,Math.min(20,NCONJ+d));$('rpa-nconj').textContent=NCONJ;for(var i=0;i<RMAP.length;i++){if(RMAP[i]>NCONJ)RMAP[i]=NCONJ;}renderVids(VMSG);rpaCalc();};
  window.rpaRep=function(){REPARTIR=!REPARTIR;var t=$('rpa-reptk');if(t)t.classList.toggle('on',REPARTIR);renderVids(VMSG);rpaCalc();};
  window.rpaSetR=function(i,v){RMAP[i]=parseInt(v,10);rpaCalc();};
@@ -6224,11 +6253,11 @@ _SOLO_DASH = r"""
  window.rpaLanzar=function(){
   if(MODO=='escala'){ if(!rpaPostIds().length){alert('Pegá al menos una publicación (post ID) para escalar.');return;} }
   else if(VIDS<1){alert('Primero cargá tus videos (Drive o Mis archivos).');return;}
-  if(ESTR!='minimo'&&!rpaPujas().length){alert('Elegiste '+(ESTR=='costcap'?'objetivo de costo por resultado':'límite de puja')+': agregá al menos una puja.');return;}
+  if(_conPuja()&&!rpaPujas().length){alert('Elegiste '+(ESTR=='costcap'?'objetivo de costo por resultado':'límite de puja')+': agregá al menos una puja.');return;}
   var body={cuenta:($('rpa-cuenta').value||'cp1'),drive:$('rpa-drive').value,upload_id:UPLOAD_ID,page:$('rpa-page').value,pixel:$('rpa-pixel').value,ig:$('rpa-ig').value,
    modo_campana:CMP=='exist'?'existente':'nueva',campaign_id:$('rpa-cmp').value,angulo:$('rpa-ang').value,tipo:TIPO,budget_sharing:(TIPO=='abo'&&SHARE),presupuesto:$('rpa-presup').value,
    modo_conjunto:CMP=='exist'?CJ:'nuevo',adset_src_id:$('rpa-cjsel').value,presup_conjunto:(($('rpa-cjpresup')||{}).value||''),camp_cbo:(function(){var c=CMPS.filter(function(x){return x.id==$('rpa-cmp').value;})[0];return c?(c.cbo?1:0):0;})(),conjunto_nombre:$('rpa-cjnombre').value,conjuntos:rpaNConj(),repartir:(REPARTIR&&NCONJ>1&&CMP=='nueva'&&MODO!='escala'),reparto_map:RMAP,
-   modo:MODO,posts:rpaPostIds(),estrategia:ESTR,pujas:rpaPujas(),
+   modo:MODO,posts:rpaPostIds(),estrategia:(_conPuja()?ESTR:'minimo'),pujas:rpaPujas(),
    titulo:$('rpa-titulo').value,subtitulo:$('rpa-sub').value,copy:$('rpa-copy').value,url:$('rpa-url').value,
    estado:EST,fecha:$('rpa-fecha').value,hora:$('rpa-hora').value};
   // MULTI-CUENTA: mando la lista y el presupuesto de CADA una (cada cuenta tiene su moneda).
@@ -23588,6 +23617,11 @@ ADS_ESTRATEGIAS = {
     "costcap": "COST_CAP",                  # en Meta: "Objetivo de costo por resultado"
     "bidcap": "LOWEST_COST_WITH_BID_CAP",   # en Meta: "Limite de puja"
 }
+def _ads_estr_key(bid_strategy):
+    """bid_strategy de Meta -> la clave de la pantalla (minimo/costcap/bidcap). Otra cosa -> 'minimo'."""
+    return next((k for k, v in ADS_ESTRATEGIAS.items() if v == bid_strategy), "minimo")
+
+
 def _ads_num(v):
     """'60000' · '60.000' · '$ 60.000' · '12,50' -> numero. El punto de miles y el decimal se
     distinguen por cuantos digitos lo siguen: 3 = miles. Hace falta porque CP3 esta en pesos
@@ -23822,12 +23856,16 @@ def _ads_creative_payload(nombre, medio, cfg, ad, minimo=False):
     return creative
 
 
-def _ads_adset_dup(acct, src_id, campaign_id, nombre, pixel, status, start=None, presup_override=None):
+def _ads_adset_dup(acct, src_id, campaign_id, nombre, pixel, status, start=None, presup_override=None,
+                   cbo=False, estrategia=None, puja=None):
     """Crea un conjunto NUEVO copiando la config de src_id (segmentación/optimización/pixel/atribución),
     vacío. No copia los ads viejos. Filtra placeholders que Meta rechaza (UNDEFINED/NONE).
-    presup_override: si viene (ABO), fija ese presupuesto diario en vez de copiar el del origen."""
+    presup_override: si viene (ABO), fija ese presupuesto diario en vez de copiar el del origen.
+    cbo: la campaña tiene el presupuesto -> el conjunto no lleva presupuesto ni bid_strategy.
+    estrategia/puja: ver ADS_ESTRATEGIAS. Sin puja propia, copia la del conjunto origen."""
     F = ("name,billing_event,optimization_goal,targeting,promoted_object,attribution_spec,"
-         "destination_type,optimization_sub_event,pacing_type,daily_budget")
+         "destination_type,optimization_sub_event,pacing_type,daily_budget,bid_amount")
+    _est = estrategia or "LOWEST_COST_WITHOUT_CAP"
     s = _ads_call("GET", str(src_id), params={"fields": F})
     p = {"name": nombre or (s.get("name", "CONJUNTO") + " copia"), "campaign_id": campaign_id,
          "billing_event": s.get("billing_event") or "IMPRESSIONS",
@@ -23852,12 +23890,19 @@ def _ads_adset_dup(acct, src_id, campaign_id, nombre, pixel, status, start=None,
         _po = int(round(float(presup_override))) if (presup_override not in (None, "", 0, "0")) else None
     except Exception:
         _po = None
-    if _po:                                          # ABO: presupuesto que puso el usuario a mano
+    if cbo:                                          # CBO: presupuesto y estrategia son de la campaña
+        pass
+    elif _po:                                        # ABO: presupuesto que puso el usuario a mano
         p["daily_budget"] = _po * 100
-        p["bid_strategy"] = "LOWEST_COST_WITHOUT_CAP"
+        p["bid_strategy"] = _est
     elif s.get("daily_budget"):
         p["daily_budget"] = s["daily_budget"]        # ABO: copia el presupuesto del conjunto origen
-        p["bid_strategy"] = "LOWEST_COST_WITHOUT_CAP"  # ABO: la estrategia de puja va en el conjunto
+        p["bid_strategy"] = _est                     # ABO: la estrategia de puja va en el conjunto
+    if _est in (ADS_ESTRATEGIAS["costcap"], ADS_ESTRATEGIAS["bidcap"]):
+        if puja:
+            p["bid_amount"] = int(round(float(puja) * 100))
+        elif s.get("bid_amount"):
+            p["bid_amount"] = int(s["bid_amount"])
     if status == "ACTIVE":
         p["start_time"] = start or _ads_start_5am()
     return _ads_crear(acct, "adsets", p)
@@ -24886,6 +24931,17 @@ def _ads_run(job, params):
         # ── PUJAS ── la lista la arma Cristian a mano, una por una: cada puja es UN conjunto.
         estrategia = ADS_ESTRATEGIAS.get((params.get("estrategia") or "minimo").strip(),
                                          "LOWEST_COST_WITHOUT_CAP")
+        # Campaña EXISTENTE: el tipo y (si es CBO) la estrategia son los REALES de la campaña, no los
+        # que diga la pantalla ni el nombre ("5-12 ABO BIDCAP" de CP PESOS es en realidad una CBO).
+        _existe = params.get("modo_campana") == "existente" and bool(params.get("campaign_id"))
+        _cbo_real = bool(params.get("camp_cbo"))
+        if _existe and modo_conj != "usar":
+            _ci = _ads_call("GET", str(params["campaign_id"]),
+                            params={"fields": "daily_budget,lifetime_budget,bid_strategy"}) or {}
+            _cbo_real = bool(int(_ci.get("daily_budget") or 0) or int(_ci.get("lifetime_budget") or 0))
+            if _cbo_real:
+                estrategia = _ci.get("bid_strategy") or "LOWEST_COST_WITHOUT_CAP"
+            cbo = _cbo_real
         pujas = []
         if estrategia != "LOWEST_COST_WITHOUT_CAP":
             for _v in (params.get("pujas") or []):
@@ -24894,6 +24950,9 @@ def _ads_run(job, params):
                     pujas.append(_f)
             if pujas:
                 n_conj = len(pujas)      # las pujas MANDAN sobre el contador de conjuntos
+            elif _existe and modo_conj != "usar" and not src and estrategia in (
+                    ADS_ESTRATEGIAS["costcap"], ADS_ESTRATEGIAS["bidcap"]):
+                raise RuntimeError("esa campaña va con puja: agregá al menos una")
         _puja_de = lambda i: (pujas[i] if i < len(pujas) else None)
         start = _ads_sched(params)                            # día/hora de salida
 
@@ -25027,17 +25086,20 @@ def _ads_run(job, params):
                     nombre_conj = base if n_conj == 1 else ("%s %d" % (base, c + 1))
                 if modo_conj == "dup" and src:              # copia la config de un conjunto existente
                     adsets.append(_ads_adset_dup(acct, src, campaign_id, nombre_conj, pixel, estado, start,
-                                                 presup_override=params.get("presup_conjunto")))
+                                                 presup_override=params.get("presup_conjunto"),
+                                                 cbo=(_existe and _cbo_real), estrategia=estrategia,
+                                                 puja=_puja_de(c)))
                 elif params.get("modo_campana") == "existente":
                     # conjunto NUEVO (sin copiar) dentro de una campaña existente:
                     # respetá el tipo REAL de esa campaña (ABO → presupuesto en el conjunto; CBO → sin presupuesto).
-                    _abo = not bool(params.get("camp_cbo"))
+                    _abo = not _cbo_real
                     try:
                         _pcj = int(float(params.get("presup_conjunto"))) if str(params.get("presup_conjunto") or "").strip() else presup
                     except Exception:
                         _pcj = presup
                     adsets.append(_ads_crear(acct, "adsets",
-                                             _ads_adset_payload(nombre_conj, campaign_id, pixel, (not _abo), _pcj, estado, start)))
+                                             _ads_adset_payload(nombre_conj, campaign_id, pixel, (not _abo), _pcj, estado,
+                                                                start, estrategia, _puja_de(c))))
                 else:                                        # conjunto nuevo estándar (campaña nueva)
                     adsets.append(_ads_crear(acct, "adsets",
                                              _ads_adset_payload(nombre_conj, campaign_id, pixel, cbo, presup, estado,
@@ -25728,9 +25790,10 @@ def pf_ads_campanas():
     cfg = _ADS_CUENTAS.get(request.args.get("cuenta") or "cp1") or _ADS_CUENTAS["cp1"]
     try:
         r = _ads_call("GET", "act_%s/campaigns" % cfg["ad_account"],
-                      params={"fields": "name,effective_status,daily_budget", "limit": 100,
+                      params={"fields": "name,effective_status,daily_budget,bid_strategy", "limit": 100,
                               "effective_status": _json.dumps(["ACTIVE"])})   # solo campañas ACTIVAS
         out = [{"id": c["id"], "name": c.get("name", ""), "cbo": bool(c.get("daily_budget")),
+                "puja": _ads_estr_key(c.get("bid_strategy")) if c.get("daily_budget") else "",
                 "presupuesto": int((c.get("daily_budget") or 0)) // 100, "activa": True}
                for c in r.get("data", []) if c.get("effective_status") == "ACTIVE"]
         out = _ads_filtrar_marca(cfg["ad_account"], out)
@@ -26058,8 +26121,10 @@ def pf_ads_conjuntos():
         # UNA sola llamada (antes hacía 1 request por conjunto para contar ads → N+1 lento que
         # timeouteaba y dejaba el desplegable vacío). Traemos nombre, estado y presupuesto de una.
         r = _ads_call("GET", "%s/adsets" % cid,
-                      params={"fields": "name,effective_status,daily_budget", "limit": 200})
+                      params={"fields": "name,effective_status,daily_budget,bid_strategy,bid_amount", "limit": 200})
         out = [{"id": s["id"], "name": s.get("name", ""),
+                "puja": _ads_estr_key(s.get("bid_strategy")),
+                "monto": int(s.get("bid_amount") or 0) / 100.0,
                 "activo": s.get("effective_status") == "ACTIVE",
                 "presupuesto": int((s.get("daily_budget") or 0)) // 100}
                for s in r.get("data", [])]
