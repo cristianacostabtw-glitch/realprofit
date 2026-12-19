@@ -5948,11 +5948,31 @@ _SOLO_DASH = r"""
   o('rpa-card-posts',     esc?'block':'none');
   o('rpa-card-anuncio',   esc?'none':'block');   // la publicacion ya trae copy, titulo y destino
   o('rpa-drivebanner',    esc?'none':'flex');
-  rpaCalc(); if(esc) rpaPostsChk(); };
+  rpaCalc(); if(esc) rpaPostsChk(); rpaPostsAuto(); };
  window.rpaPostIds=function(){
   var t=(($('rpa-posts')||{}).value||'').split(/[\n,;]+/);
   var out=[]; for(var i=0;i<t.length;i++){ var v=t[i].trim(); if(v) out.push(v); }
   return out; };
+ // ── POST ID DE LA CAMPAÑA ── 19-12 (Cristian): "no tendría por qué salirme para poner post ID si ya
+ // los tiene metidos". Al agregar conjunto a una campaña existente se cargan los de sus anuncios.
+ // Lo que escribio el a mano no se pisa; en "Añadir al mismo" no se cargan (quedarian repetidos).
+ var POSTS_AUTO='',_paT=null,_paSeq=0;
+ window.rpaPostsAuto=function(){ clearTimeout(_paT); _paT=setTimeout(function(){
+  var t=$('rpa-posts'), lb=$('rpa-postsc'), seq=++_paSeq, cid=$('rpa-cmp').value;
+  var mio=function(){ return t.value.trim()&&t.value!==POSTS_AUTO; };
+  var pone=function(v,txt){ POSTS_AUTO=v; t.value=v; lb.textContent=txt; rpaCalc(); rpaPostsChk(); };
+  if(mio()){ lb.textContent='pegá los post ID'; return; }
+  if(!(MODO=='escala'&&CMP=='exist'&&CJ=='dup'&&cid)){ if(t.value) pone('','pegá los post ID'); else lb.textContent='pegá los post ID'; return; }
+  if(t.value) pone('','');
+  lb.textContent='buscando las de la campaña…';
+  fetch('/pf-ads-campana-posts?cuenta='+encodeURIComponent($('rpa-cuenta').value)+'&campaign_id='+cid).then(function(r){return r.json();}).then(function(j){
+   if(seq!=_paSeq) return;
+   if(mio()){ lb.textContent='pegá los post ID'; return; }
+   var ps=(j&&j.posts)||[];
+   if(!ps.length){ lb.textContent=(j&&j.ok)?'esa campaña no tiene publicaciones: pegalas':'no pude traerlas de la campaña: pegalas'; return; }
+   pone(ps.join('\n'),ps.length==1?'la de la campaña elegida':'las '+ps.length+' de la campaña elegida');
+  }).catch(function(){ if(seq==_paSeq) lb.textContent='no pude traerlas de la campaña: pegalas'; });
+ },60); };
  // ── PUJAS ── las arma Cristian una por una: cada puja es UN conjunto.
  function _rpNum(v){                       // '60000' '60.000' '12,50' -> numero
   var t=String(v||'').replace(/[^0-9.,]/g,''); if(!t) return 0;
@@ -6035,7 +6055,7 @@ _SOLO_DASH = r"""
   $('rpa-cjmodo').style.display=m=='exist'?'flex':'none';$('rpa-cjctx').textContent=m=='exist'?'en la campaña elegida':'';
   rpaCj(m=='exist'?'dup':'nuevo');if(m=='exist')rpaCmpChange();else rpaEstr(ESTR);rpaCalc();};
  window.rpaCmpChange=function(){var cid=$('rpa-cmp').value;PUJAS=[''];CJS=[];$('rpa-pujaya').textContent='';
-  var cc=CMPS.filter(function(x){return x.id==cid;})[0];rpaEstr((cc&&cc.cbo&&cc.puja)||'minimo');
+  var cc=CMPS.filter(function(x){return x.id==cid;})[0];rpaEstr((cc&&cc.cbo&&cc.puja)||'minimo');rpaPostsAuto();
   if(!cid){$('rpa-cjsel').innerHTML='';return;}$('rpa-cjsel').innerHTML='<option value="">cargando…</option>';rpaAbo();
   fetch('/pf-ads-conjuntos?campaign_id='+cid).then(function(r){return r.json();}).then(function(j){
    if(CMP!='exist'||$('rpa-cmp').value!=cid)return;      // ya eligio otra campaña
@@ -6059,7 +6079,7 @@ _SOLO_DASH = r"""
   $('rpa-cjlb').textContent=m=='usar'?'Conjunto al que sumar los ads':'Copiar la config de';
   $('rpa-cjhint').innerHTML=(m=='usar')?'Los anuncios se agregan al conjunto elegido (no crea uno nuevo).':(m=='dup')?'Agrega un conjunto con la misma config del elegido + tus videos.':'Cada conjunto lleva 1 anuncio por video.';
   if(window.rpaAbo)rpaAbo();
-  if(m=='usar')NCONJ=1;rpaPujaModo();rpaCalc();};
+  if(m=='usar')NCONJ=1;rpaPujaModo();rpaCalc();rpaPostsAuto();};
  window.rpaConj=function(d){NCONJ=Math.max(1,Math.min(20,NCONJ+d));$('rpa-nconj').textContent=NCONJ;for(var i=0;i<RMAP.length;i++){if(RMAP[i]>NCONJ)RMAP[i]=NCONJ;}renderVids(VMSG);rpaCalc();};
  window.rpaRep=function(){REPARTIR=!REPARTIR;var t=$('rpa-reptk');if(t)t.classList.toggle('on',REPARTIR);renderVids(VMSG);rpaCalc();};
  window.rpaSetR=function(i,v){RMAP[i]=parseInt(v,10);rpaCalc();};
@@ -25134,6 +25154,8 @@ def _ads_run(job, params):
             tareas = [(a, i, m) for a in adsets for i, m in enumerate(medios, start=1)]
         total_ads = len(tareas)   # total REAL (con repartir = nº de videos, no videos×conjuntos)
 
+        _ads_nuevos = set()      # ids de los anuncios que crea ESTE lanzamiento (ver "Encendiendo anuncios")
+
         def _crear_ad(adset_id, i, medio):
             _ads_local.token = _tok_ad                    # propagar el token a este thread (no cruzar cuentas)
             _ultimo = None
@@ -25153,9 +25175,10 @@ def _ads_run(job, params):
                         _mej_min["si"] = True
                         cid = _ads_crear(acct, "adcreatives",
                                          _ads_creative_payload(str(i), medio, cfg, ad, minimo=True))
-                    _ads_crear(acct, "ads", {"name": str(i), "adset_id": adset_id,
-                                             "creative": {"creative_id": cid}, "status": estado})
+                    _aid = _ads_crear(acct, "ads", {"name": str(i), "adset_id": adset_id,
+                                                    "creative": {"creative_id": cid}, "status": estado})
                     with _pl:
+                        _ads_nuevos.add(str(_aid))
                         _pn["n"] += 1
                         st["done"] = _pn["n"]
                         st["msg"] = "Creando anuncios… %d/%d" % (_pn["n"] - n, total_ads); _job_put(job, st)
@@ -25196,8 +25219,10 @@ def _ads_run(job, params):
                 _t.sleep(10)
                 try:
                     _q = _ads_call("GET", campaign_id,
-                                   params={"fields": "ads.limit(80){id,status,effective_status,issues_info}"})
-                    _lst = (_q.get("ads") or {}).get("data", [])
+                                   params={"fields": "ads.limit(300){id,status,effective_status,issues_info}"})
+                    # SOLO los de este lanzamiento. En una campaña existente esto prendia tambien los
+                    # anuncios viejos que Cristian habia apagado a mano (paso el 19-12 en CP PESOS).
+                    _lst = [a for a in (_q.get("ads") or {}).get("data", []) if str(a.get("id")) in _ads_nuevos]
                     _fails = 0
                 except Exception:
                     _fails += 1
@@ -26098,6 +26123,36 @@ def voz_probar():
     return jsonify({"ok": True, "texto": _voz_resumen(email),
                     "twilio": bool(TWILIO_SID and TWILIO_TOKEN and TWILIO_FROM),
                     "a": LLAMADA_A or "(falta LLAMADA_A)"})
+
+
+@app.get("/pf-ads-campana-posts")
+def pf_ads_campana_posts():
+    """Los post ID (pagina_post) de los anuncios de una campaña, sin repetir y en el orden 1, 2, 3.
+    Primero los prendidos en conjuntos activos; si no hay ninguno, los de toda la campaña."""
+    if not _user_actual():
+        return jsonify({"ok": False, "posts": []})
+    cid = (request.args.get("campaign_id") or "").strip()
+    if not cid.isdigit():
+        return jsonify({"ok": False, "posts": []})
+    if not _ads_campana_permitida(cid):
+        return jsonify({"ok": False, "msg": "esa campaña no es de esta cuenta", "posts": []}), 403
+    try:
+        r = _ads_call("GET", "%s/ads" % cid, params={
+            "fields": "name,status,adset{effective_status},creative{effective_object_story_id,object_story_id}",
+            "limit": 200})
+    except Exception as e:
+        return jsonify({"ok": False, "msg": str(e)[:200], "posts": []})
+    filas = []
+    for a in (r.get("data") or []):
+        cr = a.get("creative") or {}
+        sid = cr.get("effective_object_story_id") or cr.get("object_story_id") or ""
+        if sid:
+            nom = str(a.get("name") or "").strip()
+            vivo = a.get("status") == "ACTIVE" and (a.get("adset") or {}).get("effective_status") == "ACTIVE"
+            filas.append((int(nom) if nom.isdigit() else 9999, sid, vivo))
+    filas.sort(key=lambda x: x[0])
+    elegidas = [f for f in filas if f[2]] or filas
+    return jsonify({"ok": True, "posts": list(dict.fromkeys(f[1] for f in elegidas))})
 
 
 @app.get("/pf-ads-conjuntos")
