@@ -16056,6 +16056,111 @@ def meli_pendientes_lista():
                     "crono": _MELI_LISTOS_T.get(email) or {}})
 
 
+_MELI_PDF_DIR = DATA_DIR / "meli_etq_pdf"
+
+
+def _meli_pdf_ruta(email, tk):
+    """Archivos (pdf, json) de una bajada. El mail va en el nombre: con el token de otra cuenta no se
+    encuentra nada. None si el token no tiene la forma que arma la pantalla."""
+    tk = str(tk or "")
+    if not _re_and.fullmatch(r"[a-f0-9]{32}", tk):
+        return None
+    import hashlib as _hl
+    base = "%s_%s" % (_hl.sha256(str(email).encode("utf-8")).hexdigest()[:16], tk)
+    return _MELI_PDF_DIR / (base + ".pdf"), _MELI_PDF_DIR / (base + ".json")
+
+
+def _meli_pdf_leer(ruta) -> dict:
+    try:
+        return _json.loads(ruta[1].read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _meli_pdf_anotar(ruta, d) -> None:
+    tmp = ruta[1].with_name(ruta[1].name + "." + _secrets.token_hex(4) + ".tmp")
+    tmp.write_text(_json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    _os.replace(tmp, ruta[1])
+
+
+def _meli_pdf_limpiar() -> None:
+    """Borra lo de mas de 2 dias: son copias, la etiqueta se puede volver a pedir a ML."""
+    try:
+        for f in _MELI_PDF_DIR.iterdir():
+            if _time.time() - f.stat().st_mtime > 172800:
+                f.unlink()
+    except Exception:
+        pass
+
+
+def _meli_pdf_armar(email, sids, ruta):
+    """Arma el PDF y lo deja en DISCO (lo ven los 2 workers). El 19-12-2026 una tanda de 69 se armo
+    bien (200, 1,5 MB) pero el cuerpo no llego al navegador: se perdia y la pantalla decia solo
+    "Error de red". Ahora el pedido contesta un JSON chico y el archivo se baja aparte; si se corta
+    cualquiera de los dos, la pantalla lo retoma con el mismo token."""
+    _MELI_PDF_DIR.mkdir(parents=True, exist_ok=True)
+    _meli_pdf_limpiar()
+    ya = _meli_pdf_leer(ruta)
+    if ya.get("estado") == "listo" and ruta[0].exists():
+        return jsonify(dict(ya["res"], ok=True, estado="listo"))
+    if ya.get("estado") == "armando" and _time.time() - ya.get("ts", 0) < 150:
+        return jsonify({"ok": False, "estado": "armando"})
+    _meli_pdf_anotar(ruta, {"estado": "armando", "ts": _time.time()})
+    try:
+        pdf, _orders, stats, info = _meli_etiquetas_pendientes(email, sids)
+        if pdf:
+            ruta[0].write_bytes(pdf)
+            res = {"paquetes": stats.get("paquetes", 0), "potes": stats.get("potes", 0),
+                   "sin_estampar": stats.get("sin_estampar", 0),
+                   "sin_cortar": bool(stats.get("sin_cortar")),
+                   "fallidos": [str(x) for x in (info.get("fallidos") or [])],
+                   "faltantes": [str(x) for x in (info.get("faltantes") or [])],
+                   "ya_no_listas": len(info.get("yanolistas") or [])}
+            _meli_pdf_anotar(ruta, {"estado": "listo", "ts": _time.time(), "res": res,
+                                    "sids": [str(x) for x in (info.get("sids") or [])]})
+            return jsonify(dict(res, ok=True, estado="listo"))
+        msg = info.get("msg") or "sin etiquetas"
+    except Exception as e:
+        msg = "%s: %s" % (type(e).__name__, str(e)[:160])
+        print("[MELI etiquetas] " + msg, flush=True)
+    _meli_pdf_anotar(ruta, {"estado": "error", "ts": _time.time(), "msg": msg})
+    return jsonify({"ok": False, "estado": "error", "msg": msg})
+
+
+@app.get("/meli/etiquetas-pdf-estado")
+def meli_etiquetas_pdf_estado():
+    """Como va una bajada: nada / armando / listo / error. Es lo que mira la pantalla si se corto."""
+    email = _user_actual()
+    if not email:
+        return jsonify({"ok": False, "estado": "error", "msg": "se cerro la sesion, volve a entrar"}), 401
+    ruta = _meli_pdf_ruta(email, request.args.get("t"))
+    d = _meli_pdf_leer(ruta) if ruta else {}
+    est = d.get("estado") or "nada"
+    if est == "armando" and _time.time() - d.get("ts", 0) > 150:
+        est = "nada"                       # el worker que lo armaba murio: que lo pida de nuevo
+    if est == "listo":
+        return jsonify(dict(d["res"], ok=True, estado="listo"))
+    return jsonify({"ok": False, "estado": est, "msg": d.get("msg") or ""})
+
+
+@app.get("/meli/etiquetas-pdf")
+def meli_etiquetas_pdf():
+    """El archivo. Recien aca se marcan como bajadas: si nunca se pidio, siguen en la lista."""
+    email = _user_actual()
+    if not email:
+        return jsonify({"ok": False, "msg": "se cerro la sesion, volve a entrar"}), 401
+    ruta = _meli_pdf_ruta(email, request.args.get("t"))
+    d = _meli_pdf_leer(ruta) if ruta else {}
+    if d.get("estado") != "listo" or not ruta[0].exists():
+        return jsonify({"ok": False, "msg": "ese PDF ya no esta guardado, bajalo de nuevo"}), 404
+    _meli_baj_marcar(email, d.get("sids") or [])
+    nom = {"flex": "MELI-etiquetas-FLEX.pdf", "una": "MELI-etiqueta-SKU.pdf"}.get(
+        request.args.get("n") or "", "MELI-etiquetas-SKU.pdf")
+    resp = send_file(str(ruta[0]), as_attachment=True, download_name=nom, mimetype="application/pdf")
+    resp.headers["Cache-Control"] = "private, no-store"
+    return resp
+
+
 @app.post("/meli/etiquetas-bajar")
 @_heavy
 def meli_etiquetas_bajar():
@@ -16066,6 +16171,9 @@ def meli_etiquetas_bajar():
         return jsonify({"ok": False}), 401
     d = request.get_json(silent=True) or {}
     sids = d.get("sids") or None
+    ruta = _meli_pdf_ruta(email, d.get("tk"))
+    if ruta:                               # la pantalla de ahora; sin tk = pestaña vieja abierta
+        return _meli_pdf_armar(email, sids, ruta)
     try:
         pdf, orders, stats, info = _meli_etiquetas_pendientes(email, sids)
     except Exception as e:
@@ -33451,18 +33559,48 @@ function cargarVentas(){ var box=document.getElementById('mlc'); if(!box)return;
  }).catch(function(){ box.innerHTML=err(); });
 }
 var PUBS=[];
+// Bajar etiquetas a prueba de cortes (19-12-2026). El server guarda el PDF con un token que arma la
+// pantalla; si la conexion se corta, se pregunta por ese token y se sigue, sin armarlo dos veces.
+// El archivo lo baja Chrome solo (no pasa por la memoria de la pagina) y queda el link para repetir.
+function mlPdf(ids,nom,ok,mal){
+ var tk='',rnd=new Uint8Array(16); (window.crypto||window.msCrypto).getRandomValues(rnd);
+ for(var i=0;i<16;i++) tk+=('0'+rnd[i].toString(16)).slice(-2);
+ var t0=Date.now(), re=0, fin=false, ult='';
+ function cerrar(fn,x){ if(fin)return; fin=true; setTimeout(function(){ fn(x); },0); }
+ function listo(j){
+  j.link='/meli/etiquetas-pdf?t='+tk+'&n='+nom;
+  var a=document.createElement('a'); a.href=j.link; a.download=''; document.body.appendChild(a); a.click(); a.remove();
+  ok(j);
+ }
+ function leer(r){ return r.text().then(function(t){ var j=null; try{ j=JSON.parse(t); }catch(e){}
+   if(!j) throw new Error('el servidor contest\u00f3 '+r.status); if(r.status===401) j.msg=j.msg||'Se cerr\u00f3 la sesi\u00f3n, volv\u00e9 a entrar'; return j; }); }
+ function pedir(){
+  fetch('/meli/etiquetas-bajar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sids:ids,tk:tk})})
+  .then(leer).then(function(j){
+   if(j.ok) return cerrar(listo,j);
+   if(j.estado==='armando') return mirar();
+   if(j.busy && re<4){ re++; setTimeout(pedir,3000); return; }
+   cerrar(mal,j.msg||'No se pudo generar');
+  }).catch(function(e){ ult=(e&&e.message)||''; mirar(); });
+ }
+ function mirar(){
+  if(Date.now()-t0>180000) return cerrar(mal,'Se cort\u00f3 la conexi\u00f3n y no volvi\u00f3'+(ult?(' ('+ult+')'):'')+'. Las ventas siguen en la lista: apret\u00e1 de nuevo.');
+  setTimeout(function(){
+   fetch('/meli/etiquetas-pdf-estado?t='+tk,{cache:'no-store'}).then(leer).then(function(j){
+    if(j.ok) return cerrar(listo,j);
+    if(j.estado==='armando') return mirar();
+    if(j.estado==='nada' && re<4){ re++; return pedir(); }
+    cerrar(mal,j.msg||'No se pudo generar');
+   }).catch(function(e){ ult=(e&&e.message)||ult; mirar(); });
+  },2500);
+ }
+ pedir();
+}
+function mlOtra(j){ return ' &#183; <a href="'+j.link+'" download style="color:#7cc4ff;text-decoration:underline">bajar el PDF otra vez</a>'; }
 function vtaEtq(sid,b){
  var t=b.innerHTML; b.disabled=true; b.innerHTML='bajando…';
- var ct='';
- fetch('/meli/etiquetas-bajar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sids:[sid]})})
- .then(function(r){ ct=r.headers.get('Content-Type')||''; return (r.ok&&ct.indexOf('pdf')>=0)?r.blob():r.text(); })
- .then(function(x){
-  b.disabled=false; b.innerHTML=t;
-  if(typeof x==='string'){ var msg='No se pudo'; try{ msg=(JSON.parse(x).msg)||msg; }catch(e){} alert(msg); return; }
-  var u=URL.createObjectURL(x); var a=document.createElement('a'); a.href=u; a.download='MELI-etiqueta-SKU.pdf';
-  document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){URL.revokeObjectURL(u);},1500);
-  b.innerHTML='&#10003; bajada';
- }).catch(function(){ b.disabled=false; b.innerHTML=t; alert('Error de red'); });
+ mlPdf([sid],'una',function(){ b.disabled=false; b.innerHTML='&#10003; bajada'; },
+  function(msg){ b.disabled=false; b.innerHTML=t; alert(msg); });
 }
 function cargarPubs(){ var box=document.getElementById('mlc'); if(!box)return;
  fetch('/meli/publicaciones').then(function(r){return r.json();}).then(function(j){
@@ -33654,19 +33792,11 @@ function envBajar(){
  var m=document.getElementById('envmsg'), b=document.getElementById('envbtn');
  if(!ids.length){ if(m){m.textContent='Tildá al menos una venta';m.style.color='var(--bad)';} return; }
  if(b)b.disabled=true; if(m){m.textContent='Bajando y estampando el SKU…';m.style.color='var(--ink2)';}
- var H={};
- fetch('/meli/etiquetas-bajar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sids:ids})})
- .then(function(r){ H.p=r.headers.get('X-Paquetes'); H.t=r.headers.get('X-Potes'); H.ok=r.ok;
-   H.ct=r.headers.get('Content-Type')||''; return (H.ok&&H.ct.indexOf('pdf')>=0)?r.blob():r.text(); })
- .then(function(x){
+ mlPdf(ids,'sku',function(j){
   if(b)b.disabled=false;
-  if(typeof x==='string'){ var msg='No se pudo generar'; try{ msg=(JSON.parse(x).msg)||msg; }catch(e){}
-   if(m){m.textContent=msg;m.style.color='var(--bad)';} return; }
-  var u=URL.createObjectURL(x); var a=document.createElement('a'); a.href=u; a.download='MELI-etiquetas-SKU.pdf';
-  document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){URL.revokeObjectURL(u);},1500);
-  if(m){ m.innerHTML='&#10003; '+(H.p||ids.length)+' etiqueta(s) &#183; '+(H.t||'?')+' potes &#183; pasaron a archivadas'; m.style.color='var(--ok)'; }
-  cargarEnvios();
- }).catch(function(){ if(b)b.disabled=false; if(m){m.textContent='Error de red';m.style.color='var(--bad)';} });
+  if(m){ m.innerHTML='&#10003; '+(j.paquetes||ids.length)+' etiqueta(s) &#183; '+(j.potes||'?')+' potes &#183; pasaron a archivadas'+mlOtra(j); m.style.color='var(--ok)'; }
+  setTimeout(cargarEnvios,1500);
+ },function(msg){ if(b)b.disabled=false; if(m){m.textContent=msg;m.style.color='var(--bad)';} });
 }
 function envFila(o,arch){
  return '<div class="row" style="'+(arch?'opacity:.45':'')+'">'
@@ -34122,28 +34252,18 @@ function etqBajarSel(soloFlex){
  if(!ids.length){ if(m){m.textContent=soloFlex?'No hay ventas FLEX tildadas':'No hay ventas de env\u00edo normal tildadas';m.style.color='#e0637f';} return; }
  if(b)b.disabled=true;
  if(m){m.textContent='Bajando las etiquetas de Mercado Libre y estampando el SKU\u2026';m.style.color='#7aa2c8';}
- var H={};
- fetch('/meli/etiquetas-bajar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sids:ids})})
- .then(function(r){ H.p=r.headers.get('X-Paquetes'); H.t=r.headers.get('X-Potes'); H.s=r.headers.get('X-Sin-Estampar'); H.f=r.headers.get('X-Fallidos'); H.nc=r.headers.get('X-Sin-Cortar'); H.fa=r.headers.get('X-Faltantes'); H.yn=r.headers.get('X-Ya-No-Listas');
-   H.ok=r.ok; H.ct=r.headers.get('Content-Type')||'';
-   return (H.ok && H.ct.indexOf('pdf')>=0) ? r.blob() : r.text(); })
- .then(function(x){
+ mlPdf(ids,soloFlex?'flex':'sku',function(j){
   if(b)b.disabled=false;
-  if(typeof x==='string'){ var msg='No se pudo generar'; try{ var j=JSON.parse(x); msg=j.msg||msg; }catch(e){}
-   if(m){m.textContent=msg;m.style.color='#e0637f';} return; }
-  var u=URL.createObjectURL(x); var a=document.createElement('a'); a.href=u;
-  a.download=soloFlex?'MELI-etiquetas-FLEX.pdf':'MELI-etiquetas-SKU.pdf'; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(function(){URL.revokeObjectURL(u);},1500);
-  var _fx=(H.f||'').split(',').filter(function(z){return z;});
-  var _ft=(H.fa||'').split(', ').filter(function(z){return z;});
-  if(H.nc==='1'){ if(m){m.innerHTML='\u2713 Etiqueta bajada, pero SIN recortar ni estampar: ML la mand\u00f3 en un formato que no pude cortar. Imprimila igual.'; m.style.color='#ffb35a';} etqCargar(); return; }
-  if(m){ m.innerHTML='\u2713 '+(H.p||ids.length)+' etiquetas &#183; '+(H.t||'?')+' potes'
-   +(_fx.length?(' &#183; <span style="color:#e0637f">'+_fx.length+' que ML no pudo imprimir: '+_fx.join(', ')+'</span>'):'')
-   +(_ft.length?(' &#183; <span style="color:#e0637f">'+_ft.length+' que ML no mando (siguen en la lista): '+_ft.join(', ')+'</span>'):'')
-   +((H.yn&&H.yn!=='0')?(' &#183; <span style="color:#ffb35a">'+H.yn+' que ya no estaban listas en ML (cambiaron de estado)</span>'):'')
-   +((H.s&&H.s!=='0')?(' &#183; <span style="color:#ffb35a">'+H.s+' sin estampar</span>'):''); m.style.color='#34d399'; }
-  etqCargar();                       // las que acaba de bajar ya no tienen que salir
- }).catch(function(){ if(b)b.disabled=false; if(m){m.textContent='Error de red';m.style.color='#e0637f';} });
+  var _fx=j.fallidos||[], _ft=j.faltantes||[];
+  setTimeout(etqCargar,1500);        // las que acaba de bajar ya no tienen que salir
+  if(!m) return;
+  if(j.sin_cortar){ m.innerHTML='\u2713 Etiqueta bajada, pero SIN recortar ni estampar: ML la mand\u00f3 en un formato que no pude cortar. Imprimila igual.'+mlOtra(j); m.style.color='#ffb35a'; return; }
+  m.innerHTML='\u2713 '+(j.paquetes||ids.length)+' etiquetas &#183; '+(j.potes||'?')+' potes'
+   +(_fx.length?(' &#183; <span style="color:#e0637f">'+_fx.length+' que ML no pudo imprimir: '+esc(_fx.join(', '))+'</span>'):'')
+   +(_ft.length?(' &#183; <span style="color:#e0637f">'+_ft.length+' que ML no mando (siguen en la lista): '+esc(_ft.join(', '))+'</span>'):'')
+   +(j.ya_no_listas?(' &#183; <span style="color:#ffb35a">'+j.ya_no_listas+' que ya no estaban listas en ML (cambiaron de estado)</span>'):'')
+   +(j.sin_estampar?(' &#183; <span style="color:#ffb35a">'+j.sin_estampar+' sin estampar</span>'):'')+mlOtra(j); m.style.color='#34d399';
+ },function(msg){ if(b)b.disabled=false; if(m){m.textContent=msg;m.style.color='#e0637f';} });
 }
 function etqProc(){
  var f=document.getElementById('etqf'), m=document.getElementById('etqm'), b=document.getElementById('etqb');
