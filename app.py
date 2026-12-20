@@ -6447,13 +6447,27 @@ _MP_FREEZE_FILE = DATA_DIR / "mp_freeze.json"
 _MP_FREEZE_CACHE = None            # {email: [pago_crudo, ...]}
 
 
+_MP_FREEZE_MT = None
+
+
+def _mt(p):
+    try:
+        return p.stat().st_mtime
+    except Exception:
+        return None
+
+
 def _mp_freeze_all() -> dict:
-    global _MP_FREEZE_CACHE
-    if _MP_FREEZE_CACHE is None:
+    # 20-12: el cache vivía en UN worker (son 2): después de un cambio de MP el otro seguía con el
+    # congelado viejo. Se relee si el archivo cambió.
+    global _MP_FREEZE_CACHE, _MP_FREEZE_MT
+    _m = _mt(_MP_FREEZE_FILE)
+    if _MP_FREEZE_CACHE is None or _m != _MP_FREEZE_MT:
         try:
             _MP_FREEZE_CACHE = _json.loads(_MP_FREEZE_FILE.read_text(encoding="utf-8"))
         except Exception:
             _MP_FREEZE_CACHE = {}
+        _MP_FREEZE_MT = _m
     return _MP_FREEZE_CACHE
 
 
@@ -6468,13 +6482,18 @@ MP_SWITCH_FILE = DATA_DIR / "mp_switch.json"   # {email: "YYYY-MM-DD"} → desde
 _MP_SWITCH_CACHE = None
 
 
+_MP_SWITCH_MT = None
+
+
 def _mp_switch() -> dict:
-    global _MP_SWITCH_CACHE
-    if _MP_SWITCH_CACHE is None:
+    global _MP_SWITCH_CACHE, _MP_SWITCH_MT
+    _m = _mt(MP_SWITCH_FILE)
+    if _MP_SWITCH_CACHE is None or _m != _MP_SWITCH_MT:     # 2 workers: releer si cambió
         try:
             _MP_SWITCH_CACHE = _json.loads(MP_SWITCH_FILE.read_text(encoding="utf-8"))
         except Exception:
             _MP_SWITCH_CACHE = {}
+        _MP_SWITCH_MT = _m
     return _MP_SWITCH_CACHE
 
 
