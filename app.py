@@ -2981,7 +2981,7 @@ _SOLO_DASH = r"""
    if(!fecha){ _rpMpSummary(); return; }
    var box=document.getElementById('rp-mp-switch-box');
    box.innerHTML='<div style="text-align:center;padding:34px;color:#8ba0bd;font-size:14px">Guardando tu historial y preparando el cambio&hellip;</div>';
-   fetch('/pf-cambiar-mp?fecha='+encodeURIComponent(fecha),{method:'POST'}).then(function(r){return r.json();}).then(function(j){
+   fetch('/pf-cambiar-mp?fecha='+encodeURIComponent(fecha)+(window._rpMpMode==='ahora'?'&mismo_dia=1':''),{method:'POST'}).then(function(r){return r.json();}).then(function(j){
      if(!j.ok){ _rpMpRender(); alert('No se pudo: '+(j.error||'error')); return; }
      box.innerHTML='<div style="text-align:center;padding:20px 10px"><div style="width:58px;height:58px;border-radius:50%;background:#25D366;display:flex;align-items:center;justify-content:center;margin:0 auto 14px;color:#052e1c;font-size:30px">&#10003;</div><div style="font-size:18px;font-weight:800;margin-bottom:6px">'+(j.reuso?'Historial ya guardado':'Historial guardado')+' ('+j.pagos+' pagos)</div>'+(j.reuso?'<div style="color:#7CE7A6;font-size:12px;margin-bottom:4px">No se volvi&oacute; a bajar (ya estaba congelado)</div>':'')+'<div style="color:#8ba0bd;font-size:13.5px;line-height:1.6;max-width:410px;margin:0 auto 20px">Congelado hasta el <b style="color:#e7eef8">'+_rpFmtD(j.congelado_hasta)+'</b>. Ahora conect&aacute; la cuenta NUEVA de MercadoPago.</div><a href="/conectar-mp" onclick="window.location.assign(\'/conectar-mp\');return false;" style="display:inline-block;background:#00b1ea;color:#062230;border-radius:10px;padding:13px 22px;font-weight:800;text-decoration:none">Conectar cuenta nueva &#8594;</a></div>';
    }).catch(function(){ _rpMpRender(); alert('Error de conexi&oacute;n'); });
@@ -6509,6 +6509,35 @@ def _mp_freeze_end(email):
     return None
 
 
+MP_DOBLE_FILE = DATA_DIR / "mp_dia_doble.json"   # {email: "YYYY-MM-DD"} → ese día suma cuenta vieja + nueva
+
+
+def _mp_doble_all() -> dict:
+    try:
+        return _json.loads(MP_DOBLE_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _mp_save_doble(d):
+    MP_DOBLE_FILE.write_text(_json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _mp_dia_doble(email):
+    """Día del cambio de MP con las DOS cuentas (cambio "Ahora mismo" a mitad del día), o None.
+    Ese día los pagos de la cuenta vieja salen del congelado y los de la nueva en vivo."""
+    d = _mp_doble_all().get(email)
+    return d if d and d == _mp_switch().get(email) else None
+
+
+def _mp_frozen_doble(email, fr, desde, hasta):
+    """Pagos congelados del día compartido si cae en [desde, hasta]; si no, []."""
+    dd = _mp_dia_doble(email)
+    if not dd or not fr or not (desde <= dd <= hasta):
+        return []
+    return _mp_freeze_slice(fr, dd, dd)
+
+
 TIENDA_PCT = 0.6        # comisión de tienda (Shopify): 0,6% por venta, no editable.
                         # Estaba en 1% y no era: Cristian lo confirmó el 26-09-2026 ("siempre fue
                         # ese"). El 0,4% de más se restaba de la ganancia de CADA venta.
@@ -7578,7 +7607,7 @@ def _mp_costos(email, desde, hasta):
         _fe = _mp_freeze_end(email) or FREEZE_END
         _live_ini = _dia_post(_fe) if desde <= _fe else desde
         _run_live = hasta > _fe
-        _frozen = _mp_freeze_slice(fr, desde, min(hasta, _fe))
+        _frozen = _mp_freeze_slice(fr, desde, min(hasta, _fe)) + _mp_frozen_doble(email, fr, desde, hasta)
     else:
         _live_ini = desde; _run_live = True; _frozen = []
     ini = _live_ini + "T00:00:00.000-03:00"
@@ -7738,7 +7767,9 @@ def _mp_bajar_pagos_rango(token, desde, hasta):
             for p in res:
                 det = p.get("transaction_details") or {}
                 out.append({
+                    "id": p.get("id"),
                     "date_approved": p.get("date_approved"),
+                    "money_release_date": p.get("money_release_date"),
                     "transaction_amount": p.get("transaction_amount"),
                     "transaction_details": {"net_received_amount": det.get("net_received_amount")},
                     "fee_details": [{"type": f.get("type"), "amount": f.get("amount")} for f in (p.get("fee_details") or [])],
@@ -7783,11 +7814,18 @@ def pf_cambiar_mp():
     if fd > hoy + _dt.timedelta(days=90):
         return jsonify({"ok": False, "error": "La fecha es demasiado lejana."})
     hasta = _dia_ant(fecha)   # el congelado cubre hasta el día anterior a la fecha de switch
+    # 20-12 (Cristian cambió de MP a las 14:26): "Ahora mismo" = DÍA COMPARTIDO. El congelado de la
+    # cuenta vieja baja también los pagos de HOY hasta este momento, y ese día se suman las dos
+    # cuentas (lo viejo del congelado + lo nuevo en vivo). Antes el día entero se leía de UNA sola
+    # cuenta y la otra mitad quedaba con comisión $0.
+    mismo_dia = (request.args.get("mismo_dia") or "") == "1" and fd == hoy
+    if mismo_dia:
+        hasta = fecha
     # Anti-duplicado: si YA hay un congelado que cubre hasta esa fecha, NO se vuelve a bajar
     # (no duplica y NO re-congela desde otra cuenta si ya cambiaste). Solo actualiza la fecha.
     fr_prev = _mp_freeze_all().get(email)
     ult_prev = max(((p.get("date_approved") or "")[:10] for p in fr_prev), default="") if fr_prev else ""
-    if fr_prev and ult_prev and ult_prev >= hasta:
+    if fr_prev and ult_prev and ult_prev >= hasta and not mismo_dia:
         sw = _mp_switch(); sw[email] = fecha; _mp_save_switch(sw)
         _MP_COST_CACHE.clear()
         try:
@@ -7803,10 +7841,15 @@ def pf_cambiar_mp():
     # ~10.000 pagos. Ahora se CONSERVA lo ya congelado (puede ser de otra cuenta de MP) y se baja
     # SOLO lo que falta, por ventanas de 7 días.
     cubierto = (_mp_freeze_end(email) or ult_prev) if fr_prev else ""
+    _dd_prev = _mp_dia_doble(email)
+    if _dd_prev and fr_prev:
+        cubierto = _dd_prev     # el día compartido anterior ya tiene los pagos de la cuenta vieja
     viejos = [p for p in (fr_prev or []) if cubierto and (p.get("date_approved") or "")[:10] <= cubierto]
     try:
         if cubierto:
-            desde_baja = _dia_post(cubierto)
+            # Día compartido anterior: se baja ESE día de la cuenta actual también (sus pagos desde
+            # el cambio); los ids repetidos se descartan abajo.
+            desde_baja = _dd_prev if (_dd_prev and fr_prev) else _dia_post(cubierto)
         else:   # sin congelado previo: arrancar desde el primer pago de la cuenta
             r0 = requests.get("https://api.mercadopago.com/v1/payments/search",
                               headers={"Authorization": "Bearer " + token},
@@ -7821,7 +7864,13 @@ def pf_cambiar_mp():
         nuevos = _mp_bajar_pagos_rango(token, desde_baja, hasta) if desde_baja <= hasta else []
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)[:240]})
-    guardados = viejos + nuevos
+    _ids = set(); guardados = []
+    for p in viejos + nuevos:
+        _k = p.get("id") or (p.get("date_approved"), p.get("transaction_amount"), p.get("external_reference"))
+        if _k in _ids:
+            continue
+        _ids.add(_k)
+        guardados.append(p)
     global _MP_FREEZE_CACHE
     allf = _mp_freeze_all(); allf[email] = guardados; _MP_FREEZE_CACHE = allf
     try:
@@ -7829,12 +7878,19 @@ def pf_cambiar_mp():
     except Exception as e:
         return jsonify({"ok": False, "error": "no se pudo guardar: %s" % str(e)[:100]})
     sw = _mp_switch(); sw[email] = fecha; _mp_save_switch(sw)
+    dd = _mp_doble_all()
+    if mismo_dia:
+        dd[email] = fecha
+    else:
+        dd.pop(email, None)
+    _mp_save_doble(dd)
     _MP_COST_CACHE.clear()
     try:
         _MP_LISTA_CACHE.clear()
     except Exception:
         pass
-    return jsonify({"ok": True, "email": email, "pagos": len(guardados), "fecha": fecha, "congelado_hasta": hasta})
+    return jsonify({"ok": True, "email": email, "pagos": len(guardados), "fecha": fecha, "congelado_hasta": hasta,
+                    "dia_compartido": bool(mismo_dia)})
 
 
 @app.get("/pf-cambio-mp-estado")
@@ -19502,7 +19558,7 @@ def _mp_pagos_lista(email, desde, hasta):
         _fe = _mp_freeze_end(email) or FREEZE_END
         _live_ini = _dia_post(_fe) if d_mp <= _fe else d_mp
         _run_live = hasta > _fe
-        _frozen = _mp_freeze_slice(fr, d_mp, min(h2, _fe))
+        _frozen = _mp_freeze_slice(fr, d_mp, min(h2, _fe)) + _mp_frozen_doble(email, fr, d_mp, h2)
     else:
         _live_ini = d_mp; _run_live = True; _frozen = []
     ini = _live_ini + "T00:00:00.000-03:00"
@@ -24271,6 +24327,10 @@ def _fin_mp_entrada(email, f) -> dict:
                     break
         except Exception:
             return {"ok": False, "bruto": 0.0, "neto": 0.0, "pagos": 0}
+        # Día compartido (cambio de MP a mitad del día): suma lo que liberó la cuenta vieja ese día.
+        _dd = _mp_dia_doble(email)
+        if fr and _dd and d == _dd:
+            pagos.extend(p for p in fr if (p.get("money_release_date") or "")[:10] == d)
     # Solo las liquidaciones de VENTAS: los pagos de un checkout traen external_reference
     # (el nº de pedido). Los que no la traen es plata que entró por otra vía a esa misma cuenta
     # de MP (otra tienda, transferencias sueltas, etc.) y NO corresponde a esta operación.
