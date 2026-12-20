@@ -39548,12 +39548,46 @@ def wa_chats():
         _r304.headers["ETag"] = _etag
         _r304.headers["Cache-Control"] = "private, no-cache"
         return _r304
+    # 20-12-2026 (OOM 14 veces en el día): cada clic en un chat nuevo y cada mensaje que entraba
+    # volvían a leer wa_chats.json ENTERO (decenas de MB → cientos en Python), en los 2 workers a la
+    # vez. Ahora: (1) la lista armada y los mensajes de CADA chat quedan en disco (wa_msgcache), así
+    # abrir otro chat lee un archivo chico; (2) se arma como mucho cada _WA_ARMAR_MIN_SEG y UN solo
+    # proceso por vez (flock); el otro worker usa la lista del disco. Sólo lectura: no cambia cómo se
+    # guardan los chats.
     with _WA_LISTA_LOCK:
         _c = _WA_LISTA_CACHE.get(email)
-        if not (_c and _c.get("ver") == _wa_chats_ver() and (not sel or sel in _c.get("msgs", {}))):
-            _c = _wa_chats_armar(email, sel, _c)
-            _WA_LISTA_CACHE[email] = _c
-        lista, sel_msgs, _ver = _c["lista"], (_c["msgs"].get(sel) if sel else None), _c["ver"]
+        _v = _wa_chats_ver()
+        if not (_c and _c.get("ver") == _v):
+            _d = _wa_mc_lista(email)
+            if _d and _d.get("ver") == _v:
+                _c = {"ver": _v, "lista": _d.get("lista") or [], "msgs": {}, "t": _d.get("t") or _time.time()}
+                _WA_LISTA_CACHE[email] = _c
+            elif _c and (_time.time() - (_c.get("t") or 0)) < _WA_ARMAR_MIN_SEG:
+                pass                          # recién armada: sirvo esa (a lo sumo unos segundos vieja)
+            else:
+                _n = _wa_chats_armar(email, sel, _c, esperar=not _c)
+                if _n is None and _c is None:
+                    _n = _wa_chats_armar(email, sel, None, esperar=True)
+                if _n is not None:
+                    _c = _n
+                    _WA_LISTA_CACHE[email] = _c
+                else:                         # otro proceso la está armando: lo último conocido
+                    _d = _wa_mc_lista(email)
+                    if _d and (_d.get("t") or 0) > (_c.get("t") or 0):
+                        _c = {"ver": _d.get("ver"), "lista": _d.get("lista") or [], "msgs": {},
+                              "t": _d.get("t") or 0}
+                        _WA_LISTA_CACHE[email] = _c
+        lista, _ver = _c["lista"], _c["ver"]
+        sel_msgs = None
+        if sel:
+            _ms = _c.setdefault("msgs", {})
+            if sel in _ms:
+                sel_msgs = _ms[sel]
+            else:
+                sel_msgs = _wa_mc_msgs(email, sel)
+                if len(_ms) >= 20:
+                    _ms.pop(next(iter(_ms)), None)
+                _ms[sel] = sel_msgs
     out = []
     for it in lista:
         if sel and it.get("wa_id") == sel and sel_msgs is not None:
@@ -39568,31 +39602,99 @@ def wa_chats():
     return _resp
 
 
-def _wa_chats_armar(email, sel, previo):
-    """Lee wa_chats una vez y arma la lista liviana. Guarda los mensajes del chat `sel` (y conserva los
-    de otros chats ya pedidos si el archivo no cambio). Se llama con _WA_LISTA_LOCK tomado."""
+_WA_MC_DIR = DATA_DIR / "wa_msgcache"
+from hashlib import md5 as _hashlib_md5
+_WA_ARMAR_MIN_SEG = 4.0
+
+
+def _wa_mc_dir(email):
+    import hashlib as _hl
+    d = _WA_MC_DIR / _hl.sha1(str(email).encode()).hexdigest()[:12]
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _wa_mc_fn(wid):
+    return "m_%s.json" % ("".join(ch for ch in str(wid) if ch.isalnum() or ch in "-_")[:64] or "x")
+
+
+def _wa_mc_put(path, obj):
+    tmp = path.with_name("%s.%d.%d.tmp" % (path.name, _os.getpid(), threading.get_ident()))
+    tmp.write_text(_json.dumps(obj, ensure_ascii=False, default=str), encoding="utf-8")
+    _os.replace(str(tmp), str(path))
+
+
+def _wa_mc_lista(email):
+    try:
+        return _json.loads((_wa_mc_dir(email) / "lista.json").read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def _wa_mc_msgs(email, wid):
+    """Últimos 300 mensajes del API de ese chat, del disco (los escribe _wa_chats_armar). None si no
+    tiene mensajes del API."""
+    try:
+        return _json.loads((_wa_mc_dir(email) / _wa_mc_fn(wid)).read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def _wa_chats_armar(email, sel, previo, esperar=False):
+    """Lee wa_chats una vez y arma la lista liviana + los mensajes de cada chat cambiado a disco.
+    Un solo proceso por vez (flock): si otro worker la está armando devuelve None (o espera si
+    esperar=True y no hay nada que mostrar). Se llama con _WA_LISTA_LOCK tomado."""
+    import fcntl
+    _lk = open(str(_wa_mc_dir(email) / "armar.lock"), "a+")
+    try:
+        try:
+            fcntl.flock(_lk.fileno(), fcntl.LOCK_EX | (0 if esperar else fcntl.LOCK_NB))
+        except (BlockingIOError, OSError):
+            return None
+        # Mientras esperaba, el otro worker pudo dejar la lista armada para esta versión.
+        _d = _wa_mc_lista(email)
+        if _d and _d.get("ver") == _wa_chats_ver():
+            return {"ver": _d.get("ver"), "lista": _d.get("lista") or [], "msgs": {}, "t": _d.get("t") or _time.time()}
+        return _wa_chats_armar_run(email, sel, previo)
+    finally:
+        try:
+            fcntl.flock(_lk.fileno(), fcntl.LOCK_UN)
+        except Exception:
+            pass
+        _lk.close()
+
+
+def _wa_chats_armar_run(email, sel, previo):
     # La version se toma ANTES de leer: si alguien escribe mientras tanto, la proxima vuelta ve otra
     # version y vuelve a leer (nunca queda una lista vieja marcada como nueva).
     ver = _wa_chats_ver()
-    emap = _wa_chats_all().get(email, {})
+    _raw = _wa_leer_principal()          # SOLO lectura: sin la foto "_o" de cada chat (no se guarda acá)
+    if _raw is None:
+        _raw = _wa_chats_all()
+    emap = (_raw or {}).get(email, {}) or {}
+    _raw = None
     # ETIQUETA DE CAMPAÑA: el chat entra al filtro "Reseña" apenas la plantilla esta en el
     # chat, sin esperar a que el cliente conteste. Asi se ve a quien se le mando y quien
     # todavia no respondio. Solo se pone si el chat NO tiene otra etiqueta, y una sola vez:
     # si Cristian se la saca a mano, no vuelve.
-    _etq_nueva = False
-    for _c in emap.values():
-        if _c.get("res_etq") or _c.get("etiqueta"):
+    _etq = {}
+    for _wid, _c in emap.items():
+        if not isinstance(_c, dict) or _c.get("res_etq") or _c.get("etiqueta"):
             continue
         if _res_activa(_c):
             _c["etiqueta"] = "resena"
             _c["res_etq"] = True
-            _etq_nueva = True
-    if _etq_nueva:
-        _todo = _wa_chats_all()
-        _todo[email] = emap
-        _wa_save_chats(_todo)
-        _todo = None
+            # Guardado PUNTUAL por la fusión (como /wa-leido): sólo esos 2 campos de ese chat.
+            _etq[_wid] = {"etiqueta": "resena", "res_etq": True, "_o": "{}"}
+    if _etq:
+        _wa_save_chats({email: _etq})
     sel_msgs = {}
+    _mcd = _wa_mc_dir(email)
+    try:
+        _idx = _json.loads((_mcd / "idx.json").read_text(encoding="utf-8"))
+    except Exception:
+        _idx = {}
+    _idx_cambio = False
     if previo and previo.get("ver") == ver:  # mismo archivo: conservar los chats ya pedidos (max 20)
         sel_msgs = dict(list(previo.get("msgs", {}).items())[-20:])
     out = []
@@ -39668,16 +39770,38 @@ def _wa_chats_armar(email, sel, previo):
 
 
                     "etiqueta": ("" if (conv.get("etiqueta") == "transferencia" and conv.get("pedido_shopify")) else (conv.get("etiqueta") or ""))})
+        # Mensajes de ESTE chat a disco (archivo chico) sólo si cambiaron: así abrir otro chat no
+        # vuelve a leer wa_chats entero. La firma mira los últimos 5 (cambian los tildes de estado).
+        _ult = apimsgs[-300:]
+        try:
+            _sig = "%d|%s" % (len(apimsgs), _hashlib_md5(_json.dumps(_ult[-5:], ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest())
+        except Exception:
+            _sig = "%d|%s" % (len(apimsgs), _time.time())
+        if _idx.get(wid) != _sig or not (_mcd / _wa_mc_fn(wid)).exists():
+            try:
+                _wa_mc_put(_mcd / _wa_mc_fn(wid), _ult)
+                _idx[wid] = _sig
+                _idx_cambio = True
+            except Exception as _e:
+                print("[wa_msgcache] no pude guardar %s: %s" % (wid, _e), flush=True)
         if sel and wid == sel:
-            sel_msgs[wid] = apimsgs[-300:]
+            sel_msgs[wid] = _ult
     # Orden NORMAL por fecha: el chat con actividad más reciente arriba. Los derivados NO se
     # fijan arriba — si no llega nada nuevo bajan solos; el chip rojo alcanza para ubicarlos.
     out.sort(key=lambda x: x.get("ts", ""), reverse=True)
     if sel and sel not in sel_msgs:
         sel_msgs[sel] = None                 # chat sin mensajes del API: no volver a leer por el
     emap = None
+    _t = _time.time()
+    try:
+        if _idx_cambio:
+            _wa_mc_put(_mcd / "idx.json", _idx)
+        _wa_mc_put(_mcd / "lista.json", {"ver": ver, "lista": out, "t": _t})
+    except Exception as _e:
+        print("[wa_msgcache] no pude guardar la lista: %s" % _e, flush=True)
+    _idx = None
     _mem_soltar()                            # se leyó wa_chats entero: soltar esa memoria
-    return {"ver": ver, "lista": out, "msgs": sel_msgs}
+    return {"ver": ver, "lista": out, "msgs": sel_msgs, "t": _t}
 
 
 @app.post("/wa-leido")
