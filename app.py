@@ -35615,10 +35615,33 @@ def _guardar_fusionado(d, _cuenta):
         # temporal POR PROCESO: si dos escribieran a la vez el mismo .tmp, uno se llevaba los
         # bytes del otro y el archivo final quedaba mezclado.
         tmp = WA_CHATS.with_suffix(".tmp.%d" % _os.getpid())
-        tmp.write_text(_json.dumps(final, ensure_ascii=False), encoding="utf-8")
+        # 20-12-2026 (OOM): se escribe por partes (json.dump) en vez de armar el texto entero en memoria.
+        with open(str(tmp), "w", encoding="utf-8") as _fh:
+            _json.dump(final, _fh, ensure_ascii=False)
+        # .bak = el archivo tal cual estaba (es lo que se leyó, con el candado tomado): copia de
+        # bytes, sin volver a pasar 'disco' a texto. Se prepara ANTES y se pone en su lugar DESPUÉS
+        # del principal, como antes.
+        _bk = None
+        if disco:
+            try:
+                import shutil as _sh
+                _bk = WA_CHATS.with_suffix(".bak.tmp.%d" % _os.getpid())
+                _sh.copyfile(str(WA_CHATS), str(_bk))
+                btmp = _bk                    # si algo falla antes de ponerlo, el finally lo borra
+            except Exception:
+                _bk = None
         tmp.replace(WA_CHATS)
         tmp = None
-        if disco:
+        if _bk is not None:
+            try:
+                _bk.replace(WA_CHATS.with_suffix(".bak"))
+                btmp = None
+            except Exception:
+                try:
+                    _bk.unlink()
+                except Exception:
+                    pass
+        elif disco:
             # copia de la versión anterior, DESPUÉS del principal y atómica: antes iba con write_text
             # directo y un kill -9 a mitad la dejaba cortada (6 de 28 kills en la prueba).
             try:
@@ -36382,6 +36405,18 @@ _WA_ETIQ = {                      # etiquetas de color por chat (las pone el bot
 }
 
 
+def _wa_item_lista(email, wid):
+    """El chat en la lista ya armada (memoria o disco), o None si no está (ahí se usa el camino viejo)."""
+    try:
+        _c = _WA_LISTA_CACHE.get(email) or _wa_mc_lista(email) or {}
+        for _x in (_c.get("lista") or []):
+            if _x.get("wa_id") == wid:
+                return _x
+    except Exception:
+        pass
+    return None
+
+
 @app.post("/wa-etiqueta")
 def wa_etiqueta():
     """Asigna (o saca) la etiqueta de color de un chat. La usa atención desde el botón
@@ -36395,6 +36430,14 @@ def wa_etiqueta():
         return jsonify({"ok": False, "msg": "falta el chat"})
     if et and et not in _WA_ETIQ:
         return jsonify({"ok": False, "msg": "etiqueta desconocida"})
+    # LIVIANO (20-12-2026, OOM): si el chat está en la lista ya armada se guarda SÓLO ese campo por
+    # la fusión (como /wa-leido), sin leer y reescribir los 11 mil chats en memoria.
+    if _wa_item_lista(email, wid) is not None:
+        if et:
+            _wa_save_chats({email: {wid: {"etiqueta": et, "_o": "{}"}}})
+        else:
+            _wa_save_chats({email: {wid: {"_o": _json.dumps({"etiqueta": "x"})}}})
+        return jsonify({"ok": True, "etiqueta": et})
     chats = _wa_chats_all()
     conv = (chats.get(email) or {}).get(wid)
     if conv is None:
@@ -36418,6 +36461,20 @@ def wa_resolver():
     wid = (request.form.get("wa_id") or "").strip()
     if not wid:
         return jsonify({"ok": False, "msg": "falta el chat"})
+    _it = _wa_item_lista(email, wid)
+    if _it is not None:
+        # LIVIANO (20-12-2026, OOM): guardado puntual de ese chat por la fusión ("_o" = los campos
+        # que se sacan), sin cargar todos los chats. Mismo resultado que el camino de abajo.
+        _ped = (request.form.get("pedido") or "").strip().lstrip("#")
+        if _ped:
+            _o = {"pend_pedido": "x"}
+            if (_it.get("etiqueta") or "") == "transferencia":
+                _o["etiqueta"] = "x"
+            _wa_save_chats({email: {wid: {"pedido_shopify": _ped, "_o": _json.dumps(_o)}}})
+            return jsonify({"ok": True, "pedido": _ped})
+        _wa_save_chats({email: {wid: {"bot_humano": True,
+                                      "_o": _json.dumps({"bot_nota": "x", "bot_motivo": "x", "bot_cat": "x"})}}})
+        return jsonify({"ok": True})
     chats = _wa_chats_all()
     conv = (chats.get(email) or {}).get(wid)
     if conv is None:
