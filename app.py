@@ -8799,7 +8799,8 @@ def _stock_sync(email, esperar=True, deadline_s=None):
                         _d0 = _dt.datetime.strptime(cur["ml"], "%Y-%m-%dT%H:%M:%S") - _dt.timedelta(days=3)
                     except Exception:
                         _d0 = _dt.datetime.utcnow() - _dt.timedelta(days=3)
-                    filtro = {"order.date_created.from": _d0.strftime("%Y-%m-%dT%H:%M:%S") + ".000-00:00"}
+                    # en hora ARGENTINA: con "-00:00" Mercado Libre devuelve 0 ventas (era el bug real)
+                    filtro = {"order.date_created.from": (_d0 - _dt.timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%S") + ".000-03:00"}
                 else:
                     filtro = {"order.date_created.from": boot_desde + "T00:00:00.000-03:00"}
                 _mlt = _stk_fetch_ml(_tok, _uid, filtro, deadline, latir)
