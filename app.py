@@ -8601,25 +8601,35 @@ _STK_ML_ULT = [None]
 
 
 def _stk_fetch_ml(tok, uid, filtro, deadline, latir):
+    """Ventas de ML desde la fecha del filtro. 21-12-2026: /orders/search devuelve total 0 con
+    CUALQUIER filtro de fecha (desde, hasta, last_updated) y por eso el stock no descontaba ML hace
+    semanas. Se pide SIN filtro, de la más nueva a la más vieja, y se corta acá al pasar la fecha."""
+    desde = ""
+    for _k in ("order.date_created.from", "order.date_last_updated.from"):
+        if filtro.get(_k):
+            _a, _u = _stk_cuando(filtro[_k])
+            desde = _u
+            break
     out, off = [], 0
     while True:
         if off >= 5000:
             raise RuntimeError("MercadoLibre devolvio mas de 5000 ventas; no se actualizo para no contar de menos")
         latir("MercadoLibre, %d ventas" % off)
         r = _stk_get("%s/orders/search" % MELI_API, {"Authorization": "Bearer " + tok},
-                     dict(filtro, seller=uid, sort="date_desc", limit=50, offset=off),
+                     dict(seller=uid, sort="date_desc", limit=50, offset=off),
                      deadline=deadline)
-        res = ((r.json() if r.content else {}) or {}).get("results") or []
-        out.extend(res)
+        _jj = (r.json() if r.content else {}) or {}
+        res = _jj.get("results") or []
         if off == 0:
-            try:
-                _jj = r.json() if r.content else {}
-                _STK_ML_ULT[0] = {"status": r.status_code, "paging": _jj.get("paging"),
-                                  "keys": list(_jj.keys())[:8], "msg": str(_jj.get("message") or _jj.get("error") or "")[:160],
-                                  "url": r.url.split("?")[1][:300] if "?" in r.url else ""}
-            except Exception as _e:
-                _STK_ML_ULT[0] = {"err": str(_e)[:160]}
-        if len(res) < 50:
+            _STK_ML_ULT[0] = {"status": r.status_code, "paging": _jj.get("paging"), "desde": desde}
+        viejas = False
+        for o in res:
+            _a, _u = _stk_cuando(o.get("date_created"))
+            if desde and _u and _u < desde:
+                viejas = True
+                continue
+            out.append(o)
+        if viejas or len(res) < 50:
             break
         off += 50
     return out
@@ -8814,8 +8824,6 @@ def _stock_sync(email, esperar=True, deadline_s=None):
                     filtro = {"order.date_created.from": (_d0 - _dt.timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%S") + ".000-03:00"}
                 else:
                     filtro = {"order.date_created.from": boot_desde + "T00:00:00.000-03:00"}
-                # Mercado Libre necesita el "hasta" junto con el "desde": sólo con "desde" devuelve 0.
-                filtro["order.date_created.to"] = (hoy + _dt.timedelta(days=1)).isoformat() + "T23:59:59.000-03:00"
                 _mlt = _stk_fetch_ml(_tok, _uid, filtro, deadline, latir)
                 for o in _mlt:
                     nuevos["ml:%s" % o.get("id")] = _stk_ord_ml(o)
