@@ -8765,14 +8765,21 @@ def _stock_sync(email, esperar=True, deadline_s=None):
             _tok = _uid = None
             errores["MercadoLibre"] = _sege_err(e)
         ml_ok = bool(_tok and _uid)
+        if not ml_ok:
+            _stk_est_put(email, ml_diag={"ok": False, "tok": bool(_tok), "uid": _uid, "ts": _time.time()})
         if ml_ok:
             try:
                 if cur.get("ml"):
                     filtro = {"order.date_last_updated.from": cur["ml"] + ".000-00:00"}
                 else:
                     filtro = {"order.date_created.from": boot_desde + "T00:00:00.000-03:00"}
-                for o in _stk_fetch_ml(_tok, _uid, filtro, deadline, latir):
+                _mlt = _stk_fetch_ml(_tok, _uid, filtro, deadline, latir)
+                for o in _mlt:
                     nuevos["ml:%s" % o.get("id")] = _stk_ord_ml(o)
+                # 21-12-2026: diagnóstico (el ritmo de ML daba 0 en 14 días): qué trajo esta vuelta.
+                _ml_diag = {"traidas": len(_mlt), "filtro": filtro, "uid": _uid, "ts": _time.time(),
+                            "con_potes": sum(1 for o in _mlt if (_stk_ord_ml(o).get("q") or {}))}
+                _stk_est_put(email, ml_diag=_ml_diag)
                 cur["ml"] = marca
             except Exception as e:
                 errores["MercadoLibre"] = _sege_err(e)
@@ -8939,7 +8946,7 @@ def _stk_respuesta(email, est):
                          if not p.get("split")],
             "sync": {"corriendo": vivo, "fase": (est.get("fase") or ""), "error": est.get("error"),
                      "errores": (est.get("errores") or {}), "fin": est.get("fin"),
-                     "dur": est.get("dur"), "ahora": _time.time()}}
+                     "dur": est.get("dur"), "ahora": _time.time(), "ml": est.get("ml_diag")}}
 
 
 @app.get("/pf-stock")
