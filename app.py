@@ -31746,6 +31746,53 @@ def meli_publicaciones_excel():
     return send_file(str(out), as_attachment=True, download_name=out.name)
 
 
+_MELI_ITEMS_ERR = {"ult": None}
+
+
+def _meli_items_multi(tok, ids, attrs):
+    """GET /items?ids=... de a 20. 21-12-2026: ML empezo a devolver un OBJETO de error en vez de
+    la lista y todo lo que iteraba la respuesta reventaba con 'str' object has no attribute
+    'get' (publicaciones, tabla de stock). Si no viene lista se pide de a una publicacion
+    (/items/<id>) y se arma la misma forma {code, body}. El error de ML queda en _MELI_ITEMS_ERR."""
+    h = {"Authorization": "Bearer " + tok}
+    out = []
+    for i in range(0, len(ids), 20):
+        chunk = [str(x) for x in ids[i:i + 20]]
+        arr = None
+        try:
+            rr = requests.get("%s/items" % MELI_API, headers=h,
+                              params={"ids": ",".join(chunk), "attributes": attrs}, timeout=25)
+            arr = rr.json() if rr.content else []
+            if not isinstance(arr, list):
+                _MELI_ITEMS_ERR["ult"] = {"status": rr.status_code, "resp": str(arr)[:300]}
+                arr = None
+        except Exception as e:
+            _MELI_ITEMS_ERR["ult"] = {"exc": "%s: %s" % (type(e).__name__, str(e)[:200])}
+            arr = None
+        if arr is None:
+            arr = []
+            for iid in chunk:
+                try:
+                    r1 = requests.get("%s/items/%s" % (MELI_API, iid), headers=h, timeout=20)
+                    b1 = r1.json() if r1.content else {}
+                    if isinstance(b1, dict) and b1.get("id"):
+                        arr.append({"code": 200, "body": b1})
+                    else:
+                        _MELI_ITEMS_ERR["uno"] = {"id": iid, "status": r1.status_code, "resp": str(b1)[:300]}
+                except Exception as e:
+                    _MELI_ITEMS_ERR["uno"] = {"id": iid, "exc": str(e)[:200]}
+        out.extend([w for w in arr if isinstance(w, dict)])
+    return out
+
+
+@app.get("/meli/items-diag")
+def meli_items_diag():
+    """Ultimo error que devolvio ML al pedir publicaciones (solo lectura)."""
+    if not _user_actual():
+        return jsonify({"ok": False}), 401
+    return jsonify({"ok": True, "err": _MELI_ITEMS_ERR})
+
+
 @app.get("/meli/publicaciones")
 def meli_publicaciones():
     """Publicaciones activas con su SKU y stock, para poder emparejar/editar el SKU."""
@@ -31763,15 +31810,8 @@ def meli_publicaciones():
     except Exception as e:
         return jsonify({"ok": False, "msg": str(e)[:100], "items": []})
     items = []
-    for i in range(0, len(ids), 20):
-        chunk = ids[i:i + 20]
-        try:
-            rr = requests.get("%s/items" % MELI_API, headers={"Authorization": "Bearer " + tok},
-                              params={"ids": ",".join(chunk),
-                                      "attributes": "id,title,price,available_quantity,seller_custom_field,attributes,thumbnail,status"}, timeout=25)
-            arr = rr.json() if rr.content else []
-        except Exception:
-            arr = []
+    for _uno in [1]:
+        arr = _meli_items_multi(tok, ids, "id,title,price,available_quantity,seller_custom_field,attributes,thumbnail,status")
         for wrap in arr:
             b = wrap.get("body") or {}
             sku = b.get("seller_custom_field") or ""
@@ -31859,15 +31899,8 @@ def _meli_items_activos(email, tope=400):
     except Exception as e:
         return None, str(e)[:100]
     items = []
-    for i in range(0, len(ids), 20):
-        try:
-            rr = requests.get("%s/items" % MELI_API, headers={"Authorization": "Bearer " + tok},
-                              params={"ids": ",".join(ids[i:i + 20]),
-                                      "attributes": "id,title,available_quantity,seller_custom_field,attributes,status"},
-                              timeout=25)
-            arr = rr.json() if rr.content else []
-        except Exception:
-            arr = []
+    for _uno in [1]:
+        arr = _meli_items_multi(tok, ids, "id,title,available_quantity,seller_custom_field,attributes,status")
         for wrap in arr:
             b = wrap.get("body") or {}
             sku = b.get("seller_custom_field") or ""
