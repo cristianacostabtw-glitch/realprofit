@@ -5335,6 +5335,7 @@ _SOLO_DASH = r"""
  window.rpStkPack=function(pk,tp,borrar){ var v=null; if(!borrar){ var n=$('smn-'+sid(pk)); if(!n||n.value===''){ tstk('Poné cuántos potes trae (0 si no trae)'); return; } v=Math.max(0,Math.round(+n.value||0)); var s=$('smt-'+sid(pk)), T=((window._STKJ||{}).tarjetas||[]); tp=s?s.value:(T[0]&&T[0].id); }
    if(!tp)return; var pk2={}; pk2[pk]=v;
    post('/pf-stock-set',{pid:tp,packs:pk2}).then(function(){ tstk(borrar?'Quitado':'Guardado'); rpStkLoad(); }).catch(function(e){ tstk('No se pudo guardar: '+e.message); }); };
+ window.rpStkMlx=function(pid){ var el=$('mlx-'+sid(pid)); var n=parseInt((el&&el.value)||'0',10); if(isNaN(n)||n<0){ tstk('Poné un número'); return; } post('/pf-stock-set',{pid:pid,meli_extra:n}).then(function(){ tstk('Extra de Mercado Libre guardado'); rpStkLoad(); }).catch(function(e){ tstk('No se pudo guardar: '+e.message); }); };
  window.rpStkMeli=function(pid){ post('/pf-stock-set',{pid:pid,meli:true}).then(function(){ tstk('MercadoLibre descuenta de esta tarjeta'); rpStkLoad(); }).catch(function(e){ tstk('No se pudo guardar: '+e.message); }); };
  function histTabla(p){
    var v=p.ventas14||[], t=p.v14_tienda||[], m=p.v14_meli||[];
@@ -5377,6 +5378,7 @@ _SOLO_DASH = r"""
          '<div class="days"><div class="n"><b>'+d+'</b> días</div><div class="l">te alcanza a este ritmo</div></div></div>'+
        (p.pend_despacho>0?'<div class="stk-sub">En el estante &asymp; <b>'+(p.stock+p.pend_despacho).toLocaleString('es-AR')+' '+u+'</b> &middot; incluye '+p.pend_despacho.toLocaleString('es-AR')+' '+u+' vendidos y pagados en la tienda que todavía no salieron</div>':'')+'<div class="cov"><div class="covbar"><b style="width:'+cov+'%"></b><s style="left:50%"></s></div><div class="covlb"><span>0</span><span>10 días &middot; sano</span><span>20+</span></div></div>'+
      '</div>'+
+     (p.meli_extra>0?'<div class="stk-sub" style="margin-top:10px;font-size:13px">En <b>Mercado Libre</b>: <b style="color:#ffe600;font-size:15px">'+(p.stock+p.meli_extra).toLocaleString('es-AR')+' '+u+'</b> &middot; '+p.stock.toLocaleString('es-AR')+' reales + '+p.meli_extra.toLocaleString('es-AR')+' extra solo para Mercado Libre <input id="mlx-'+id+'" class="f sm" type="number" min="0" value="'+p.meli_extra+'" style="width:90px;margin-left:8px"><button class="btn-dep" style="margin-left:6px;padding:6px 10px" onclick="rpStkMlx(\''+p.id+'\')">Guardar</button></div>':'')+
      '<div class="tiles">'+tile('En stock',p.stock.toLocaleString('es-AR')+' <small>'+u+'</small>','')+tile('Valor en stock',ars(p.stock*(p.costo||0)),'accent')+tile('Venta por día',rate+' <small>'+u+'/día</small>','')+tile('Valor por '+usg,ars(p.costo||0),'')+'</div>'+
      '<div class="sec"><span class="bb"></span><h2>Proyección de ventas</h2><span class="x">ritmo actual '+rate+' '+u+'/día &middot; hoy van '+(p.hoy||0)+'</span></div>'+
      '<div class="card proj">'+
@@ -9001,6 +9003,7 @@ def _stk_respuesta(email, est):
                     "sku": (p.get("sku") or ""), "snap": (snapE.get(str(pid)) or {}),
                     "pendientes": pend, "split": (p.get("split") or ""),
                     "link_pid": (p.get("link_pid") or ""), "meli": bool(p.get("meli")),
+                    "meli_extra": int(p.get("meli_extra") or 0),
                     "packs": (p.get("packs") or {}),
                     "packs_det": [{"pid": k, "titulo": ((c.get("tit") or {}).get(k) or k), "n": v}
                                   for k, v in (p.get("packs") or {}).items()], **m})
@@ -9099,6 +9102,10 @@ def pf_stock_set():
                         pkd[k] = ahora       # cuenta solo para pedidos de aca en adelante
                     pk[k] = n
                 p["packs"] = pk; p["packs_desde"] = pkd
+            # 21-12-2026 (Cristian): stock EXTRA solo para Mercado Libre. No cambia el real ni
+            # lo que descuentan las ventas: solo se muestra aparte "en Mercado Libre = real + extra".
+            if d.get("meli_extra") is not None and str(d.get("meli_extra")).strip() != "":
+                p["meli_extra"] = max(0, int(float(d.get("meli_extra"))))
             if d.get("meli_on") is True and not p.get("meli_on"):
                 for k2, p2 in prods.items():
                     if k2 != pid and p2.get("meli_on"):
