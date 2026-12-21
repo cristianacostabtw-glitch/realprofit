@@ -5378,7 +5378,7 @@ _SOLO_DASH = r"""
          '<div class="days"><div class="n"><b>'+d+'</b> días</div><div class="l">te alcanza a este ritmo</div></div></div>'+
        (p.pend_despacho>0?'<div class="stk-sub">En el estante &asymp; <b>'+(p.stock+p.pend_despacho).toLocaleString('es-AR')+' '+u+'</b> &middot; incluye '+p.pend_despacho.toLocaleString('es-AR')+' '+u+' vendidos y pagados en la tienda que todavía no salieron</div>':'')+'<div class="cov"><div class="covbar"><b style="width:'+cov+'%"></b><s style="left:50%"></s></div><div class="covlb"><span>0</span><span>10 días &middot; sano</span><span>20+</span></div></div>'+
      '</div>'+
-     (p.meli_extra>0?'<div class="stk-sub" style="margin-top:10px;font-size:13px">En <b>Mercado Libre</b>: <b style="color:#ffe600;font-size:15px">'+(p.stock+p.meli_extra).toLocaleString('es-AR')+' '+u+'</b> &middot; '+p.stock.toLocaleString('es-AR')+' reales + '+p.meli_extra.toLocaleString('es-AR')+' extra solo para Mercado Libre <input id="mlx-'+id+'" class="f sm" type="number" min="0" value="'+p.meli_extra+'" style="width:90px;margin-left:8px"><button class="btn-dep" style="margin-left:6px;padding:6px 10px" onclick="rpStkMlx(\''+p.id+'\')">Guardar</button></div>':'')+
+     (p.meli_extra>0?'<div class="stk-sub" style="margin-top:10px;font-size:13px">En <b>Mercado Libre</b>: <b style="color:#ffe600;font-size:15px">'+(p.stock+p.meli_extra).toLocaleString('es-AR')+' '+u+'</b> &middot; '+p.stock.toLocaleString('es-AR')+' compartidos con la tienda + '+p.meli_extra.toLocaleString('es-AR')+' separados solo para Mercado Libre (las ventas de Mercado Libre se descuentan primero de estos; la tienda no los toca) <input id="mlx-'+id+'" class="f sm" type="number" min="0" value="'+p.meli_extra+'" style="width:90px;margin-left:8px"><button class="btn-dep" style="margin-left:6px;padding:6px 10px" onclick="rpStkMlx(\''+p.id+'\')">Guardar</button></div>':'')+
      '<div class="tiles">'+tile('En stock',p.stock.toLocaleString('es-AR')+' <small>'+u+'</small>','')+tile('Valor en stock',ars(p.stock*(p.costo||0)),'accent')+tile('Venta por día',rate+' <small>'+u+'/día</small>','')+tile('Valor por '+usg,ars(p.costo||0),'')+'</div>'+
      '<div class="sec"><span class="bb"></span><h2>Proyección de ventas</h2><span class="x">ritmo actual '+rate+' '+u+'/día &middot; hoy van '+(p.hoy||0)+'</span></div>'+
      '<div class="card proj">'+
@@ -8704,9 +8704,21 @@ def _stk_aplicar(prods, ledE, ords, ml_pid, hoy):
             target = _stk_deltas(prods, q, ml_pid, o.get("t") or "")
             if not target:
                 continue
+            dx = {}
             for pid, n in target.items():
-                prods[pid]["stock"] = int(prods[pid].get("stock") or 0) - n
+                # 21-12-2026 (Cristian): los potes EXTRA separados solo para Mercado Libre
+                # (meli_extra) los consumen SOLO las ventas de ML, y primero que el stock real.
+                # La tienda nunca los toca. Si el extra se termina, el resto sale del real.
+                xn = 0
+                if key.startswith("ml:") and int(prods[pid].get("meli_extra") or 0) > 0:
+                    xn = min(n, int(prods[pid].get("meli_extra") or 0))
+                    prods[pid]["meli_extra"] = int(prods[pid].get("meli_extra") or 0) - xn
+                    if xn:
+                        dx[pid] = xn
+                prods[pid]["stock"] = int(prods[pid].get("stock") or 0) - (n - xn)
             ledE[key] = {"delta": target, "estado": "paid", "fecha": o.get("f")}
+            if dx:
+                ledE[key]["delta_x"] = dx
             cambios += 1
             continue
         ap = {}
@@ -8722,10 +8734,18 @@ def _stk_aplicar(prods, ledE, ords, ml_pid, hoy):
             full = _stk_deltas(prods, q, ml_pid, None)
             nuevo = {k: (min(v, full.get(k, 0)) if k in prods else v) for k, v in ap.items()}
         if nuevo != ap:
+            dxe = dict(entry.get("delta_x") or {})
             for pid, n in ap.items():
                 dv = n - nuevo.get(pid, n)
                 if dv and pid in prods:
-                    prods[pid]["stock"] = int(prods[pid].get("stock") or 0) + dv
+                    # lo que habia salido del extra de ML vuelve al extra
+                    vx = min(dv, int(dxe.get(pid) or 0))
+                    if vx:
+                        prods[pid]["meli_extra"] = int(prods[pid].get("meli_extra") or 0) + vx
+                        dxe[pid] = int(dxe.get(pid) or 0) - vx
+                    prods[pid]["stock"] = int(prods[pid].get("stock") or 0) + (dv - vx)
+            if entry.get("delta_x") is not None:
+                entry["delta_x"] = {k: v for k, v in dxe.items() if v}
             entry["delta"] = {k: v for k, v in nuevo.items() if v}
             entry["estado"] = "paid" if entry["delta"] else "reverted"
             cambios += 1
