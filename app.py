@@ -8597,6 +8597,9 @@ def _stk_fetch_tn(tk, base, deadline, latir):
     return out
 
 
+_STK_ML_ULT = [None]
+
+
 def _stk_fetch_ml(tok, uid, filtro, deadline, latir):
     out, off = [], 0
     while True:
@@ -8608,6 +8611,14 @@ def _stk_fetch_ml(tok, uid, filtro, deadline, latir):
                      deadline=deadline)
         res = ((r.json() if r.content else {}) or {}).get("results") or []
         out.extend(res)
+        if off == 0:
+            try:
+                _jj = r.json() if r.content else {}
+                _STK_ML_ULT[0] = {"status": r.status_code, "paging": _jj.get("paging"),
+                                  "keys": list(_jj.keys())[:8], "msg": str(_jj.get("message") or _jj.get("error") or "")[:160],
+                                  "url": r.url.split("?")[1][:300] if "?" in r.url else ""}
+            except Exception as _e:
+                _STK_ML_ULT[0] = {"err": str(_e)[:160]}
         if len(res) < 50:
             break
         off += 50
@@ -8810,7 +8821,7 @@ def _stock_sync(email, esperar=True, deadline_s=None):
                     nuevos["ml:%s" % o.get("id")] = _stk_ord_ml(o)
                 # 21-12-2026: diagnóstico (el ritmo de ML daba 0 en 14 días): qué trajo esta vuelta.
                 _ml_diag = {"traidas": len(_mlt), "filtro": filtro, "uid": _uid, "ts": _time.time(),
-                            "con_potes": sum(1 for o in _mlt if (_stk_ord_ml(o).get("q") or {}))}
+                            "con_potes": sum(1 for o in _mlt if (_stk_ord_ml(o).get("q") or {})), "resp": _STK_ML_ULT[0]}
                 _stk_est_put(email, ml_diag=_ml_diag)
                 cur["ml"] = marca
             except Exception as e:
