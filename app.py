@@ -8803,6 +8803,8 @@ def _stock_sync(email, esperar=True, deadline_s=None):
                     filtro = {"order.date_created.from": (_d0 - _dt.timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%S") + ".000-03:00"}
                 else:
                     filtro = {"order.date_created.from": boot_desde + "T00:00:00.000-03:00"}
+                # Mercado Libre necesita el "hasta" junto con el "desde": sólo con "desde" devuelve 0.
+                filtro["order.date_created.to"] = (hoy + _dt.timedelta(days=1)).isoformat() + "T23:59:59.000-03:00"
                 _mlt = _stk_fetch_ml(_tok, _uid, filtro, deadline, latir)
                 for o in _mlt:
                     nuevos["ml:%s" % o.get("id")] = _stk_ord_ml(o)
