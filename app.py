@@ -8491,10 +8491,12 @@ def _stk_ord_tn(o):
     q, tit = {}, {}
     for li in (o.get("products") or []):
         pid = "tn:%s" % li.get("product_id")
-        q[pid] = q.get(pid, 0) + int(li.get("quantity") or 0)
         nm = li.get("name")
         if isinstance(nm, dict):
             nm = nm.get("es") or next(iter(nm.values()), "")
+        # 21-12-2026: la variante "(3 Potes)" de Tiendanube son 3 potes por unidad.
+        _mv = _re_and.search(r'\((\d+)\s*potes?\)', str(nm or ""), _re_and.I)
+        q[pid] = q.get(pid, 0) + int(li.get("quantity") or 0) * (int(_mv.group(1)) if _mv else 1)
         tit[pid] = str(nm or "")[:80]
     if (cancel or ps in ("refunded", "voided")) and not salio:
         q = {}
@@ -8506,21 +8508,39 @@ def _stk_ord_tn(o):
     return ent, tit
 
 
+
+def _unicodedata_norm(s):
+    import unicodedata as _u
+    return "".join(ch for ch in _u.normalize("NFD", str(s or "")) if _u.category(ch) != "Mn")
+
 def _stk_ord_ml(o):
     """Venta de ML -> potes segun el SKU. d = unidades cuyo SKU NO dice cuantos potes trae
     (se cuentan como 1 y se avisa en pantalla)."""
     st = (o.get("status") or "").lower()
-    n = dud = 0
+    n = dud = n_on = 0
     for it in (o.get("order_items") or []):
         im = it.get("item") or {}
         sk = str(im.get("seller_sku") or im.get("seller_custom_field") or "")
-        u, seguro = _meli_units_sku(sk)
         c = int(it.get("quantity") or 1)
+        # 21-12-2026 (Cristian): el COMBO (NAD + Óxido Nítrico en cápsulas) es 1 pote + 1 Óxido,
+        # diga lo que diga el SKU ("X1-POTE" no dice nada del Óxido y "X4-COMBO" contaba 4 potes).
+        _tt = _unicodedata_norm(str(im.get("title") or "")).lower()
+        if ("oxido" in _tt or "capsula" in _tt) and ("nad" in _tt or "combo" in sk.lower()):
+            n += c
+            n_on += c
+            continue
+        u, seguro = _meli_units_sku(sk)
+        if ("oxido" in _tt or "capsula" in _tt) and "nad" not in _tt:
+            n_on += u * c                # solo Óxido (sin NAD): no es un pote
+            continue
         n += u * c
         if not seguro:
             dud += c
     pago = st in ("paid", "confirmed", "partially_paid", "partially_refunded", "cancelled", "refunded")
-    q = {"__ml__": n} if (n and st not in ("cancelled", "refunded", "invalid")) else {}
+    _ok_st = st not in ("cancelled", "refunded", "invalid")
+    q = {"__ml__": n} if (n and _ok_st) else {}
+    if n_on and _ok_st:
+        q["__ml_on__"] = n_on          # cápsulas de Óxido: van a la tarjeta marcada meli_on
     f, t = _stk_cuando(o.get("date_created"))
     ent = {"q": q, "e": "paid" if pago else "pending", "f": f, "t": t, "c": "meli"}
     if dud and q:
@@ -8618,6 +8638,8 @@ def _stk_deltas(prods, q, ml_pid, t=None):
                     pass
         if tp == ml_pid and not (t is not None and (p.get("ml_desde") or "") > t):
             n += int(q.get("__ml__") or 0)
+        if p.get("meli_on") and not (t is not None and (p.get("ml_on_desde") or "") > t):
+            n += int(q.get("__ml_on__") or 0)
         if n > 0:
             out[tp] = n
     return out
@@ -8671,8 +8693,8 @@ def _stk_aplicar(prods, ledE, ords, ml_pid, hoy):
             except Exception:
                 ap[k] = 0
         if key.startswith("ml:"):
-            tot = int(q.get("__ml__") or 0)
-            nuevo = {k: min(v, tot) for k, v in ap.items()}
+            full = _stk_deltas(prods, q, ml_pid, None)
+            nuevo = {k: (min(v, full.get(k, 0)) if k in prods else v) for k, v in ap.items()}
         else:
             full = _stk_deltas(prods, q, ml_pid, None)
             nuevo = {k: (min(v, full.get(k, 0)) if k in prods else v) for k, v in ap.items()}
@@ -8770,7 +8792,14 @@ def _stock_sync(email, esperar=True, deadline_s=None):
         if ml_ok:
             try:
                 if cur.get("ml"):
-                    filtro = {"order.date_last_updated.from": cur["ml"] + ".000-00:00"}
+                    # 21-12-2026: "order.date_last_updated.from" devolvía 0 ventas SIEMPRE (14 días sin
+                    # descontar ML). Ahora: creadas desde 3 días antes del último corte (el ledger
+                    # no descuenta dos veces la misma venta).
+                    try:
+                        _d0 = _dt.datetime.strptime(cur["ml"], "%Y-%m-%dT%H:%M:%S") - _dt.timedelta(days=3)
+                    except Exception:
+                        _d0 = _dt.datetime.utcnow() - _dt.timedelta(days=3)
+                    filtro = {"order.date_created.from": _d0.strftime("%Y-%m-%dT%H:%M:%S") + ".000-00:00"}
                 else:
                     filtro = {"order.date_created.from": boot_desde + "T00:00:00.000-03:00"}
                 _mlt = _stk_fetch_ml(_tok, _uid, filtro, deadline, latir)
@@ -9032,6 +9061,12 @@ def pf_stock_set():
                         pkd[k] = ahora       # cuenta solo para pedidos de aca en adelante
                     pk[k] = n
                 p["packs"] = pk; p["packs_desde"] = pkd
+            if d.get("meli_on") is True and not p.get("meli_on"):
+                for k2, p2 in prods.items():
+                    if k2 != pid and p2.get("meli_on"):
+                        p2["meli_on"] = False
+                p["meli_on"] = True
+                p["ml_on_desde"] = ahora
             if d.get("meli") is True and not p.get("meli"):
                 for k2, p2 in prods.items():
                     if k2 != pid and p2.get("meli"):
