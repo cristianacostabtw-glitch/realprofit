@@ -21648,16 +21648,22 @@ _MARCA_BIBLIO = {"id": "bibliobooks", "paginas": ["1518522618010532"],   # Bibli
 _MARCA_CREAVOLT = {"id": "creavolt", "paginas": ["1458977060640150"],
                    "dominios": ["creavolt.myshopify.com", "d7xexc-z1.myshopify.com"],
                    "igs": ["17841463841376035"], "pixels": []}
+# 20-12-2026 (Cristian): MELAXEN (Shopify melaxen = 8c27-5h96it-mc). Pixel "TESTEOS FUERA DE NOXALAB 2"
+# 1187270030441236 (de CP1) asignado a realprofit-cp3. La pagina 1458977060640150 (ex CreaVolt) hoy se llama
+# "Melaxen Argentina" y el IG 17841463841376035 es @melaxen.ar.
+_MARCA_MELAXEN = {"id": "melaxen", "paginas": ["1458977060640150"],
+                  "dominios": ["melaxen.myshopify.com", "8c27-5h96it-mc.myshopify.com"],
+                  "igs": ["17841463841376035"], "pixels": ["1187270030441236"]}
 # Cristian (21-11): al token de CP 3 le asigno Gulab Y VisionPure → en Subir ADS de esta cuenta se
 # lanza para las dos. El GASTO del dashboard de Gulab sigue siendo solo el de Gulab (asignacion abajo).
 _MARCA_CP3_SUBIR = {"id": "gulab+visionpure",
                     "paginas": _MARCA_GULAB["paginas"] + _MARCA_VISIONPURE["paginas"] + _MARCA_LISSEE["paginas"] + _MARCA_MENOVA["paginas"] + _MARCA_VITRA["paginas"] + _MARCA_ORALAB["paginas"] + _MARCA_FOTOFACIL["paginas"] + _MARCA_BIBLIO["paginas"] + _MARCA_CREAVOLT["paginas"],
-                    "dominios": _MARCA_GULAB["dominios"] + _MARCA_VISIONPURE["dominios"] + _MARCA_LISSEE["dominios"] + _MARCA_MENOVA["dominios"] + _MARCA_VITRA["dominios"] + _MARCA_ARTILEX["dominios"] + _MARCA_ORALAB["dominios"] + _MARCA_FOTOFACIL["dominios"] + _MARCA_BIBLIO["dominios"] + _MARCA_CREAVOLT["dominios"],
+                    "dominios": _MARCA_GULAB["dominios"] + _MARCA_VISIONPURE["dominios"] + _MARCA_LISSEE["dominios"] + _MARCA_MENOVA["dominios"] + _MARCA_VITRA["dominios"] + _MARCA_ARTILEX["dominios"] + _MARCA_ORALAB["dominios"] + _MARCA_FOTOFACIL["dominios"] + _MARCA_BIBLIO["dominios"] + _MARCA_CREAVOLT["dominios"] + _MARCA_MELAXEN["dominios"],
                     "igs": _MARCA_GULAB["igs"] + _MARCA_VISIONPURE["igs"] + _MARCA_VITRA["igs"],
                     # 27-11 (Cristian): + "11 09 se me para se me mueve" (creado hoy en CP 3, compartido con CP US)
                     # 10-12 (Cristian): + "pixeneta" 1906082851057795 (de CP1, compartido a CP 3, conectado a CEPE)
                     # 18-12 (Cristian): + "river campeon" 3101312903552617 (de CP1, compartido a CP 3, conectado a CEPE)
-                    "pixels": _MARCA_GULAB["pixels"] + ["2342096006640948", "3125331414335914", "1906082851057795", "3101312903552617"] + _MARCA_LISSEE["pixels"] + _MARCA_ARTILEX["pixels"] + _MARCA_FOTOFACIL["pixels"] + _MARCA_BIBLIO["pixels"]}   # ARRASCAETA ya esta en Gulab
+                    "pixels": _MARCA_GULAB["pixels"] + ["2342096006640948", "3125331414335914", "1906082851057795", "3101312903552617"] + _MARCA_LISSEE["pixels"] + _MARCA_ARTILEX["pixels"] + _MARCA_FOTOFACIL["pixels"] + _MARCA_BIBLIO["pixels"] + _MARCA_MELAXEN["pixels"]}   # ARRASCAETA ya esta en Gulab
 # 23-11-2026 (Cristian): "tiene que tomar el gasto de la CP asignada que tiene". El GASTO del
 # dashboard de esta cuenta es la CP ENTERA (todas sus campañas), sin filtrar por marca. Con el
 # filtro Gulab el 23-11 sumaba solo "22-11 CBO TEST COCO ACEITIN" (US$21,95 = $38.794) y dejaba
