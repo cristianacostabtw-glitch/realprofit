@@ -8824,12 +8824,28 @@ def _stock_sync(email, esperar=True, deadline_s=None):
                     filtro = {"order.date_created.from": (_d0 - _dt.timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%S") + ".000-03:00"}
                 else:
                     filtro = {"order.date_created.from": boot_desde + "T00:00:00.000-03:00"}
-                _mlt = _stk_fetch_ml(_tok, _uid, filtro, deadline, latir)
+                # 21-12-2026: TODAS las cuentas de ML del usuario, no sólo la principal. Las ventas de
+                # NoxaLab entran hoy por VISIONPURE_ARGENTINA (cuenta agregada) y la principal
+                # (BARANLEONEL) ya casi no vende: por eso el stock no descontaba nada de ML.
+                _ctas = []
+                for _cc in (_meli_cuentas(email) or []):
+                    try:
+                        _tkc = _meli_token(_cc["clave"])
+                    except Exception:
+                        _tkc = None
+                    if _tkc and _cc.get("user_id"):
+                        _ctas.append((_tkc, _cc["user_id"], _cc.get("nick") or ""))
+                if not _ctas:
+                    _ctas = [(_tok, _uid, "")]
+                _mlt, _por = [], {}
+                for _tkc, _uidc, _nk in _ctas:
+                    _r = _stk_fetch_ml(_tkc, _uidc, filtro, deadline, latir)
+                    _por[_nk or str(_uidc)] = {"traidas": len(_r), "resp": _STK_ML_ULT[0]}
+                    _mlt.extend(_r)
                 for o in _mlt:
                     nuevos["ml:%s" % o.get("id")] = _stk_ord_ml(o)
-                # 21-12-2026: diagnóstico (el ritmo de ML daba 0 en 14 días): qué trajo esta vuelta.
-                _ml_diag = {"traidas": len(_mlt), "filtro": filtro, "uid": _uid, "ts": _time.time(),
-                            "con_potes": sum(1 for o in _mlt if (_stk_ord_ml(o).get("q") or {})), "resp": _STK_ML_ULT[0]}
+                _ml_diag = {"traidas": len(_mlt), "filtro": filtro, "ts": _time.time(), "cuentas": _por,
+                            "con_potes": sum(1 for o in _mlt if (_stk_ord_ml(o).get("q") or {}))}
                 _stk_est_put(email, ml_diag=_ml_diag)
                 cur["ml"] = marca
             except Exception as e:
