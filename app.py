@@ -23589,6 +23589,9 @@ _ADS_CUENTAS["cp17"]["copy"] = _ADS_CUENTAS["cp12"]["copy"]     # cp10 (10-12) u
 # NoxaLab que CP PESOS (cp6): pagina, IG @noxalab.ar, pixel LIMPIEZA ANASHEI (ya conectado), landing y copy.
 # El gasto del Dashboard entra solo (_meta_auto_cuentas).
 _ADS_CUENTAS["cp18"] = dict(_ADS_CUENTAS["cp6"], nombre="CP PESOTES", ad_account="2003758703932450")
+# 21-12-2026 (Cristian): "Brrr" (portfolio CP Peton 1852025529373523), USD, conectada al usuario de sistema de
+# CP1 con el pixel LIMPIEZA ANASHEI. Misma config de NoxaLab que CP PESOS (cp6).
+_ADS_CUENTAS["cp19"] = dict(_ADS_CUENTAS["cp6"], nombre="Brrr", ad_account="2229578690928967", portfolio="CP Peton")
 
 
 _ads_local = threading.local()   # token del usuario que lanzó la subida (por thread), para no cruzar cuentas
