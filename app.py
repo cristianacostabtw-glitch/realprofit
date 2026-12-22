@@ -21676,6 +21676,9 @@ def meta_elegir_cuenta():
 # todo su gasto es la campaña "EBOOK (no soy gay)". Pedido de Cristian, 11-11-2026.
 # Se pueden sumar mas por env sin deploy: META_ACTS_FUERA="id:AAAA-MM-DD,id2:AAAA-MM-DD".
 META_ACTS_FUERA_DESDE = {"1779069840175413": "2026-11-10"}
+# 22-12-2026 (Cristian): CEPE 1054832160970191 salio de la app de CP 3 y quedo en la de CP1 (NoxaLab).
+# Suma en NoxaLab SOLO desde el 22-12; hasta el 21-12 sigue en farmalab ("extras_hasta").
+META_ACTS_DESDE = {"1054832160970191": "2026-12-22"}
 # 07-12-2026 CP N (1132697009246696) se habia pasado al ebook Manual del Sueño Infantil, pero NUNCA gasto en
 # el ebook: todo lo que gasto desde el 07-12 son campañas de NoxaLab (leido en Meta el 22-12). 22-12 (Cristian,
 # "lo de CPN no esta tomando"): vuelve a sumar en NoxaLab entera y sale de la cuenta de ebooks.
@@ -21795,6 +21798,7 @@ META_CUENTAS_ASIGNADAS["farmalab.contacto@gmail.com"] = {
     # 21-12 (Cristian): + COMIENZA MI HISTORIA 2477346223069126 (ACA? MAMA, mismo token CP 3).
     "cuenta": "1134833092375782", "extras": ["3402562649948484", "1485954113675217", "1054832160970191", "2477346223069126"],
     "token_env": "META_TOKEN_CP3", "desde": "2026-11-22", "forzar": True}
+META_CUENTAS_ASIGNADAS["farmalab.contacto@gmail.com"]["extras_hasta"] = {"1054832160970191": "2026-12-22"}   # CEPE pasa a NoxaLab
 
 ADS_CP_CFG = DATA_DIR / "ads_cp_cfg.json"   # {email: {cuenta: {"emma": bool, "agencia": bool, "baja_desde": "AAAA-MM-DD"}}}
 _ADS_CP_LOCK = threading.Lock()
@@ -21943,6 +21947,8 @@ def _meta_tok_acc(acc, token):
     """Token con el que se lee el gasto de 'acc': el de su config de Subir ADS si la tiene (una CP nueva
     se le da al usuario de sistema de CP1 y el token del dashboard puede no verla); si no, el de siempre."""
     for _v in _ADS_CUENTAS.values():
+        if _v.get("oculta"):
+            continue                  # config vieja de una cuenta que cambio de app (CEPE 22-12)
         if str(_v.get("ad_account") or "") == str(acc) and _v.get("token_env") and _os.getenv(_v["token_env"]):
             return _os.getenv(_v["token_env"])
     return token
@@ -21990,8 +21996,13 @@ def _meta_spend(email, desde, hasta):
                     _desde_acc = str((_asig.get("extras_desde") or {}).get(str(acc)) or _asig.get("desde") or "")
                     if str(dia)[:10] < _desde_acc:
                         continue              # antes de pasarse a esta cuenta era pauta de NoxaLab
+                    _hasta_acc = str((_asig.get("extras_hasta") or {}).get(str(acc)) or "")
+                    if _hasta_acc and str(dia)[:10] >= _hasta_acc:
+                        continue              # desde ese dia la cuenta es de otra tienda de RealProfit
                 elif _fuera and str(dia)[:10] >= _fuera:
                     continue                  # esa cuenta ya pauta otra cosa (ver META_ACTS_FUERA_DESDE)
+                elif META_ACTS_DESDE.get(str(acc)) and str(dia)[:10] < META_ACTS_DESDE[str(acc)]:
+                    continue                  # antes de esa fecha la cuenta pautaba otra tienda
                 if _baja and str(dia)[:10] >= _baja:
                     continue
                 if moneda == "USD" or (es_owner and not moneda):   # una cuenta en PESOS nunca va por el dolar
@@ -23630,6 +23641,10 @@ _ADS_CUENTAS["cp21"] = dict(_ADS_CUENTAS["cp6"], nombre="CP1 (Versa Store)", ad_
 # asignada al usuario de sistema de CP 3 (META_TOKEN_CP3) con el pixel PIXIL YU. Pagina que ofrece la cuenta: 1499384193256306.
 _ADS_CUENTAS["cp22"] = dict(_ADS_CUENTAS["cp16"], nombre="COMIENZA MI HISTORIA", ad_account="2477346223069126",
                             portfolio="ACA? MAMA", page="1499384193256306")
+# 22-12-2026 (Cristian: "sale CEPE en cp1 y dejo de estar en cp3"): CEPE paso a la app de CP1 = NoxaLab.
+# La config de CP 3 (cp16) queda oculta (cp22 ya se armo copiandola); la nueva usa la config de NoxaLab.
+_ADS_CUENTAS["cp16"]["oculta"] = True
+_ADS_CUENTAS["cp23"] = dict(_ADS_CUENTAS["cp6"], nombre="CEPE", ad_account="1054832160970191", portfolio="CP1")
 
 
 _ads_local = threading.local()   # token del usuario que lanzó la subida (por thread), para no cruzar cuentas
