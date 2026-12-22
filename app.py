@@ -21762,11 +21762,14 @@ _MARCA_CREAVOLT = {"id": "creavolt", "paginas": ["1458977060640150"],
 _MARCA_MELAXEN = {"id": "melaxen", "paginas": ["1458977060640150"],
                   "dominios": ["melaxen.myshopify.com", "8c27-5h96it-mc.myshopify.com"],
                   "igs": ["17841463841376035"], "pixels": ["1187270030441236"]}
+# 21-12-2026 (Cristian, "nuevos accesos"): pagina "Ziva Argentina" 1489053224299661 asignada a realprofit-cp3.
+# Tienda ZIVA = a5ng7i-kj.myshopify.com (todavia sin pixel propio).
+_MARCA_ZIVA = {"id": "ziva", "paginas": ["1489053224299661"], "dominios": ["a5ng7i-kj.myshopify.com"], "igs": [], "pixels": []}
 # Cristian (21-11): al token de CP 3 le asigno Gulab Y VisionPure → en Subir ADS de esta cuenta se
 # lanza para las dos. El GASTO del dashboard de Gulab sigue siendo solo el de Gulab (asignacion abajo).
 _MARCA_CP3_SUBIR = {"id": "gulab+visionpure",
-                    "paginas": _MARCA_GULAB["paginas"] + _MARCA_VISIONPURE["paginas"] + _MARCA_LISSEE["paginas"] + _MARCA_MENOVA["paginas"] + _MARCA_VITRA["paginas"] + _MARCA_ORALAB["paginas"] + _MARCA_FOTOFACIL["paginas"] + _MARCA_BIBLIO["paginas"] + _MARCA_CREAVOLT["paginas"],
-                    "dominios": _MARCA_GULAB["dominios"] + _MARCA_VISIONPURE["dominios"] + _MARCA_LISSEE["dominios"] + _MARCA_MENOVA["dominios"] + _MARCA_VITRA["dominios"] + _MARCA_ARTILEX["dominios"] + _MARCA_ORALAB["dominios"] + _MARCA_FOTOFACIL["dominios"] + _MARCA_BIBLIO["dominios"] + _MARCA_CREAVOLT["dominios"] + _MARCA_MELAXEN["dominios"],
+                    "paginas": _MARCA_GULAB["paginas"] + _MARCA_VISIONPURE["paginas"] + _MARCA_LISSEE["paginas"] + _MARCA_MENOVA["paginas"] + _MARCA_VITRA["paginas"] + _MARCA_ORALAB["paginas"] + _MARCA_FOTOFACIL["paginas"] + _MARCA_BIBLIO["paginas"] + _MARCA_CREAVOLT["paginas"] + _MARCA_ZIVA["paginas"],
+                    "dominios": _MARCA_GULAB["dominios"] + _MARCA_VISIONPURE["dominios"] + _MARCA_LISSEE["dominios"] + _MARCA_MENOVA["dominios"] + _MARCA_VITRA["dominios"] + _MARCA_ARTILEX["dominios"] + _MARCA_ORALAB["dominios"] + _MARCA_FOTOFACIL["dominios"] + _MARCA_BIBLIO["dominios"] + _MARCA_CREAVOLT["dominios"] + _MARCA_MELAXEN["dominios"] + _MARCA_ZIVA["dominios"],
                     "igs": _MARCA_GULAB["igs"] + _MARCA_VISIONPURE["igs"] + _MARCA_VITRA["igs"],
                     # 27-11 (Cristian): + "11 09 se me para se me mueve" (creado hoy en CP 3, compartido con CP US)
                     # 10-12 (Cristian): + "pixeneta" 1906082851057795 (de CP1, compartido a CP 3, conectado a CEPE)
