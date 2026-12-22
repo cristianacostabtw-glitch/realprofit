@@ -21604,13 +21604,20 @@ def pf_cps_set():
         campos["agencia"] = bool(d["agencia"])
     if "baja" in d:
         hoy = _dt.datetime.now(_dt.timezone(_dt.timedelta(hours=-3))).date().isoformat()
-        campos["baja_desde"] = hoy if d["baja"] else None
+        # 22-12-2026 (Cristian): "desde" opcional (AAAA-MM-DD) para sacar una CP desde un dia pasado:
+        # "1" y CP PESOTES gastaron el 21-12 pero Meta no lo cobro (se banearon y cambio la tarjeta).
+        _des = str(d.get("desde") or "").strip()[:10]
+        try:
+            _dt.date.fromisoformat(_des)
+        except Exception:
+            _des = ""
+        campos["baja_desde"] = (_des or hoy) if d["baja"] else None
     if not campos:
         return jsonify({"ok": False, "msg": "nada para cambiar"}), 400
     c = _ads_cp_set(email, acc, campos)
     # Emma/agencia cambian el costo de TODOS los dias de esa CP; la baja solo de hoy en adelante.
     try:
-        _pf_invalidar(email, dias=(2 if set(campos) == {"baja_desde"} else 400))
+        _pf_invalidar(email, dias=(10 if set(campos) == {"baja_desde"} else 400))
     except Exception:
         pass
     try:
