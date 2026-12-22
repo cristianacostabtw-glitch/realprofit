@@ -21781,7 +21781,8 @@ _MARCA_CP3_SUBIR = {"id": "gulab+visionpure",
 META_CUENTAS_ASIGNADAS["farmalab.contacto@gmail.com"] = {
     # 03-12 (Cristian): + ABABANDUNGA (Lissée, CP 3, mismo token) en el gasto del dashboard.
     # 05-12 (Cristian): + CEPE 1054832160970191 (de CP1, compartida a CP 3).
-    "cuenta": "1134833092375782", "extras": ["3402562649948484", "1485954113675217", "1054832160970191"],
+    # 21-12 (Cristian): + COMIENZA MI HISTORIA 2477346223069126 (ACA? MAMA, mismo token CP 3).
+    "cuenta": "1134833092375782", "extras": ["3402562649948484", "1485954113675217", "1054832160970191", "2477346223069126"],
     "token_env": "META_TOKEN_CP3", "desde": "2026-11-22", "forzar": True}
 
 ADS_CP_CFG = DATA_DIR / "ads_cp_cfg.json"   # {email: {cuenta: {"emma": bool, "agencia": bool, "baja_desde": "AAAA-MM-DD"}}}
