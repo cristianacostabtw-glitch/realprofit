@@ -23594,6 +23594,10 @@ _ADS_CUENTAS["cp18"] = dict(_ADS_CUENTAS["cp6"], nombre="CP PESOTES", ad_account
 _ADS_CUENTAS["cp19"] = dict(_ADS_CUENTAS["cp6"], nombre="Brrr", ad_account="2229578690928967", portfolio="CP Peton")
 _ADS_CUENTAS["cp20"] = dict(_ADS_CUENTAS["cp6"], nombre="ANUEL BRR", ad_account="1811557146741912", portfolio="CP Peton")
 _ADS_CUENTAS["cp21"] = dict(_ADS_CUENTAS["cp6"], nombre="CP1 (Versa Store)", ad_account="1627762248412013", portfolio="Versa Store")
+# 21-12-2026 (Cristian, "nuevos accesos"): COMIENZA MI HISTORIA (portfolio "ACA? MAMA" 3029514457414319), USD,
+# asignada al usuario de sistema de CP 3 (META_TOKEN_CP3) con el pixel PIXIL YU. Pagina que ofrece la cuenta: 1499384193256306.
+_ADS_CUENTAS["cp22"] = dict(_ADS_CUENTAS["cp16"], nombre="COMIENZA MI HISTORIA", ad_account="2477346223069126",
+                            portfolio="ACA? MAMA", page="1499384193256306")
 
 
 _ads_local = threading.local()   # token del usuario que lanzó la subida (por thread), para no cruzar cuentas
