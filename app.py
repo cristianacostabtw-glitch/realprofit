@@ -23644,7 +23644,10 @@ _ADS_CUENTAS["cp22"] = dict(_ADS_CUENTAS["cp16"], nombre="COMIENZA MI HISTORIA",
 # 22-12-2026 (Cristian: "sale CEPE en cp1 y dejo de estar en cp3"): CEPE paso a la app de CP1 = NoxaLab.
 # La config de CP 3 (cp16) queda oculta (cp22 ya se armo copiandola); la nueva usa la config de NoxaLab.
 _ADS_CUENTAS["cp16"]["oculta"] = True
-_ADS_CUENTAS["cp23"] = dict(_ADS_CUENTAS["cp6"], nombre="CEPE", ad_account="1054832160970191", portfolio="CP1")
+_ADS_CUENTAS["cp23"] = dict(_ADS_CUENTAS["cp6"], nombre="CEPE", ad_account="1054832160970191", portfolio="CP1",
+                            # CEPE pauta las guias de Biblio Books: sin el pixel/pagina/copy de NoxaLab precargados
+                            # (LIMPIEZA ANASHEI no esta en CEPE y salia "pixel no asignado"). Se elige uno de los 6 "Biblio - ...".
+                            page="1518522618010532", pixel="", ig="", landing="", titulo="", subtitulo="", copy="")
 
 
 _ads_local = threading.local()   # token del usuario que lanzó la subida (por thread), para no cruzar cuentas
