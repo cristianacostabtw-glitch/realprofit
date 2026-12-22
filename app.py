@@ -21576,7 +21576,7 @@ def pf_cps():
     ctx = _meta_ctx(email)
     out = []
     for acc in ctx["cuentas"]:
-        info = _ads_cp_info(ctx["token"], acc) if ctx["token"] else {}
+        info = _ads_cp_info(_meta_tok_acc(acc, ctx["token"]), acc) if ctx["token"] else {}
         asig = ctx["asig"] if (str(ctx["asig"].get("cuenta") or "") == acc or acc in [str(x) for x in (ctx["asig"].get("extras") or [])]) else {}
         out.append({"id": acc, "nombre": info.get("nombre") or ("act_" + acc),
                     "portfolio": info.get("portfolio") or "", "moneda": info.get("moneda") or "",
@@ -21668,9 +21668,10 @@ def meta_elegir_cuenta():
 # CP1) paso a pautar el ebook El Secreto del Drenaje: no gasto nada del 01 al 09-11 y desde el 10-11
 # todo su gasto es la campaña "EBOOK (no soy gay)". Pedido de Cristian, 11-11-2026.
 # Se pueden sumar mas por env sin deploy: META_ACTS_FUERA="id:AAAA-MM-DD,id2:AAAA-MM-DD".
-META_ACTS_FUERA_DESDE = {"1779069840175413": "2026-11-10",
-                         # 07-12-2026 (Cristian): CP N pasa a pautar el ebook Manual del Sueño Infantil.
-                         "1132697009246696": "2026-12-07"}
+META_ACTS_FUERA_DESDE = {"1779069840175413": "2026-11-10"}
+# 07-12-2026 CP N (1132697009246696) se habia pasado al ebook Manual del Sueño Infantil, pero NUNCA gasto en
+# el ebook: todo lo que gasto desde el 07-12 son campañas de NoxaLab (leido en Meta el 22-12). 22-12 (Cristian,
+# "lo de CPN no esta tomando"): vuelve a sumar en NoxaLab entera y sale de la cuenta de ebooks.
 # ...y esa misma CP2 pasa a ser la publicidad de la cuenta de ebooks, SOLO desde esa fecha (lo de
 # antes era de NoxaLab). Usa el token del servidor (META_TOKEN), sin conectar Meta a mano.
 META_CUENTAS_ASIGNADAS = {"noxalaboficial@gmail.com": {"cuenta": "1779069840175413",
@@ -21692,8 +21693,8 @@ def _meta_act_fuera(acc):
 META_CUENTAS_ASIGNADAS["noxalaboficial@gmail.com"]["emma"] = False   # ebooks: P2P, sin Emma ni IVA
 # 07-12-2026 (Cristian): CP N (CP2) pasa a la cuenta de ebooks para el Manual del Sueño Infantil.
 # Suma en ebooks SOLO desde el 07-12 (antes era pauta de NoxaLab): "extras_desde" por cuenta.
-META_CUENTAS_ASIGNADAS["noxalaboficial@gmail.com"]["extras"] = ["1132697009246696"]
-META_CUENTAS_ASIGNADAS["noxalaboficial@gmail.com"]["extras_desde"] = {"1132697009246696": "2026-12-07"}
+META_CUENTAS_ASIGNADAS["noxalaboficial@gmail.com"]["extras"] = []          # 22-12: CP N volvio a NoxaLab (ver arriba)
+META_CUENTAS_ASIGNADAS["noxalaboficial@gmail.com"]["extras_desde"] = {}
 # 21-11-2026 (Cristian): las cuentas del portafolio "CP 3" van SOLO a la cuenta de RealProfit de
 # Gulab (farmalab.contacto@gmail.com), nunca a NoxaLab. Token del usuario del sistema realprofit-cp3
 # (app REALPROFIT CP3 1716093049939395) en la env META_TOKEN_CP3. Suman desde el 22-11 (lo de antes
@@ -21918,7 +21919,26 @@ def _meta_ctx(email) -> dict:
         for ex in _meta_auto_cuentas(token):           # cuentas nuevas con acceso de RealProfit
             if ex not in cuentas:
                 cuentas.append(ex)
+        # 22-12-2026 (Cristian, "no esta tomando el gasto"): las CPs de NoxaLab cargadas en Subir ADS
+        # suman SIEMPRE, aunque Meta las haya desactivado (CP PESOTES gasto el 21-12 y hoy esta DISABLED:
+        # _meta_auto_cuentas la saca y se perdia el gasto de los dias que si corrio) o aunque el token del
+        # dashboard no las vea (Brrr y ANUEL BRR estan dadas al usuario de sistema de CP1, META_TOKEN).
+        # La X de Integraciones (baja_desde) sigue mandando: las dadas de baja no suman desde esa fecha.
+        for _v in _ADS_CUENTAS.values():
+            _a = str(_v.get("ad_account") or "").replace("act_", "").strip()
+            if (_a and _v.get("token_env") == "META_TOKEN" and not _v.get("solo_para")
+                    and not _v.get("oculta") and _a not in _META_AUTO_NO and _a not in cuentas):
+                cuentas.append(_a)
     return {"token": token, "cuentas": cuentas if token else [], "es_owner": es_owner, "asig": asig}
+
+
+def _meta_tok_acc(acc, token):
+    """Token con el que se lee el gasto de 'acc': el de su config de Subir ADS si la tiene (una CP nueva
+    se le da al usuario de sistema de CP1 y el token del dashboard puede no verla); si no, el de siempre."""
+    for _v in _ADS_CUENTAS.values():
+        if str(_v.get("ad_account") or "") == str(acc) and _v.get("token_env") and _os.getenv(_v["token_env"]):
+            return _os.getenv(_v["token_env"])
+    return token
 
 
 def _meta_spend(email, desde, hasta):
@@ -21945,11 +21965,12 @@ def _meta_spend(email, desde, hasta):
     for acc in cuentas:
         try:
             _mk = _marca_gasto(email, acc)
+            _tka = _meta_tok_acc(acc, token)
             if _mk:                                   # cuenta compartida: solo las campañas de la marca
                 filas = _meta_dias_estable("%s@%s" % (acc, _mk.get("id")), desde, hasta,
-                                           _meta_insights_dias_marca(token, acc, desde, hasta, _mk))
+                                           _meta_insights_dias_marca(_tka, acc, desde, hasta, _mk))
             else:
-                filas = _meta_dias_estable(acc, desde, hasta, _meta_insights_dias(token, acc, desde, hasta))
+                filas = _meta_dias_estable(acc, desde, hasta, _meta_insights_dias(_tka, acc, desde, hasta))
             if filas:
                 hubo = True
             _fuera = _meta_act_fuera(acc)
