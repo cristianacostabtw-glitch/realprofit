@@ -23649,6 +23649,26 @@ _ADS_CUENTAS["cp23"] = dict(_ADS_CUENTAS["cp6"], nombre="CEPE", ad_account="1054
                             # (LIMPIEZA ANASHEI no esta en CEPE y salia "pixel no asignado"). Se elige uno de los 6 "Biblio - ...".
                             page="1518522618010532", pixel="", ig="", landing="", titulo="", subtitulo="", copy="")
 
+# 22-12-2026 (Cristian): en Subir ADS NO van las cuentas restringidas/baneadas. Usables: CEPE (CP1), CP PESOS y CP N (CP2),
+# Brrr y ANUEL BRR (CP Peton). "sin_subir" solo las saca del selector: su gasto viejo sigue sumando en el Dashboard.
+for _k in ("cp1", "cp2", "cp3", "cp4", "cp13", "cp14", "cp5", "cp7", "cp9", "cp12", "cp17", "cp18", "cp21"):
+    _ADS_CUENTAS[_k]["sin_subir"] = True
+# Pagina NoxaLab Argentina 1175786222292931 BANEADA: fuera de los desplegables; las que la tenian por defecto pasan a
+# la pagina NoxaLab 1570758246109970, sin IG precargado (@noxalab.ar colgaba de la baneada: se elige en el desplegable).
+_ADS_PAGINAS_BANEADAS = {"1175786222292931"}
+_ADS_PAGINA_REEMPLAZO = "1570758246109970"
+
+
+def _ads_sin_pag_baneada(cfg):
+    if str(cfg.get("page") or "") in _ADS_PAGINAS_BANEADAS:
+        cfg["page"] = _ADS_PAGINA_REEMPLAZO
+        cfg["ig"] = ""
+    return cfg
+
+
+for _v in _ADS_CUENTAS.values():
+    _ads_sin_pag_baneada(_v)
+
 
 _ads_local = threading.local()   # token del usuario que lanzó la subida (por thread), para no cruzar cuentas
 
@@ -25682,7 +25702,7 @@ def _ads_cfg_de(key, email=None) -> dict:
     except Exception:
         e = ""
     cfg.update((cfg.get("para_usuario") or {}).get(e) or {})
-    return cfg
+    return _ads_sin_pag_baneada(cfg)
 
 
 def _ads_es_dueno(u) -> bool:
@@ -25818,7 +25838,7 @@ def pf_ads_cuentas():
            "acceso": bool((not accesibles) or str(v["ad_account"]) in accesibles
                           or (v.get("token_env") and _os.getenv(v["token_env"])
                               and _ads_token_usa_cuenta(_os.getenv(v["token_env"]), v["ad_account"])))}
-          for k, v in _ADS_CUENTAS.items() if not v.get("oculta") and _ads_cuenta_visible(v)]
+          for k, v in _ADS_CUENTAS.items() if not v.get("oculta") and not v.get("sin_subir") and _ads_cuenta_visible(v)]
     return jsonify({"ok": True, "cuentas": cs, "token": bool(tok),
                     "n_sin_acceso": sum(1 for c in cs if not c["acceso"])})
 
@@ -25978,6 +25998,7 @@ def pf_ads_identidad():
         _igp = p.get("instagram_business_account") or {}
         if _igp.get("id") and not any(str(i.get("id")) == str(_igp["id"]) for i in igs):
             igs.append({"id": str(_igp["id"]), "name": "@" + (_igp.get("username") or "")})
+    pages = [p for p in pages if str(p.get("id")) not in _ADS_PAGINAS_BANEADAS]   # 22-12: NoxaLab Argentina baneada
     if cfg.get("page") and cfg["page"] not in seen:                # la del config, con su NOMBRE REAL
         nm = ""
         try:
