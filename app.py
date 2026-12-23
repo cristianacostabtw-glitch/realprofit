@@ -23651,7 +23651,7 @@ _ADS_CUENTAS["cp23"] = dict(_ADS_CUENTAS["cp6"], nombre="CEPE", ad_account="1054
 
 # 22-12-2026 (Cristian): en Subir ADS NO van las cuentas restringidas/baneadas. Usables: CEPE (CP1), CP PESOS y CP N (CP2),
 # Brrr y ANUEL BRR (CP Peton). "sin_subir" solo las saca del selector: su gasto viejo sigue sumando en el Dashboard.
-for _k in ("cp1", "cp2", "cp3", "cp4", "cp13", "cp14", "cp5", "cp7", "cp9", "cp12", "cp17", "cp18", "cp21"):
+for _k in ("cp1", "cp2", "cp3", "cp4", "cp13", "cp14", "cp5", "cp7", "cp9", "cp12", "cp17", "cp18"):   # cp21 CP1 Versa Store volvio (22-12, activa con tarjeta)
     _ADS_CUENTAS[_k]["sin_subir"] = True
 # Pagina NoxaLab Argentina 1175786222292931 BANEADA: fuera de los desplegables; las que la tenian por defecto pasan a
 # la pagina NoxaLab 1570758246109970, sin IG precargado (@noxalab.ar colgaba de la baneada: se elige en el desplegable).
