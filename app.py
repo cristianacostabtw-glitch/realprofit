@@ -7987,6 +7987,27 @@ def pf_mp_pasar():
     return jsonify({"ok": True, "congelado": cong, **info})
 
 
+@app.get("/pf-mp-cargos")
+def pf_mp_cargos():
+    """23-12-2026: solo lectura. Que cargos le descuenta MP a los pagos del periodo, sumados por nombre
+    (charges_details), para ver si el impuesto al cheque / Ley 25.413 entra en el costo."""
+    email = _user_actual()
+    if not email:
+        return jsonify({"ok": False}), 401
+    desde = request.args.get("desde") or _hoy()
+    hasta = request.args.get("hasta") or desde
+    pagos = _mp_pagos_lista(email, desde, hasta) or []
+    tot = {"pagos": len(pagos), "cobrado": 0.0, "neto": 0.0, "fee_rp": 0.0, "ret_rp": 0.0}
+    cargos = {}
+    for p in pagos:
+        tot["cobrado"] += float(p.get("amount") or 0); tot["neto"] += float(p.get("net") or 0)
+        tot["fee_rp"] += float(p.get("fee") or 0); tot["ret_rp"] += float(p.get("ret") or 0)
+        for nm, am in (p.get("cargos") or {}).items():
+            c = cargos.setdefault(nm, [0, 0.0]); c[0] += 1; c[1] += float(am or 0)
+    return jsonify({"ok": True, "tot": {k: round(v, 2) for k, v in tot.items()},
+                    "cargos": {k: {"n": v[0], "monto": round(v[1], 2)} for k, v in sorted(cargos.items())}})
+
+
 @app.get("/pf-cambio-mp-estado")
 def pf_cambio_mp_estado():
     email = _user_actual()
