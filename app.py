@@ -7941,8 +7941,8 @@ def pf_mp_pasar():
     (dia compartido, ?fecha=hoy&mismo_dia=1) y despues guarda el token nuevo. Si el congelado falla no
     cambia nada. ?probar=1 solo dice que MP tiene cada una."""
     yo = _user_actual()
-    if not yo or not _ads_es_dueno(yo):
-        return jsonify({"ok": False, "error": "solo el dueño"}), 403
+    if not yo or not (_ads_es_dueno(yo) or _ads_es_dueno(_quien_soy())):
+        return jsonify({"ok": False, "error": "solo el dueño", "cuenta": yo, "persona": _quien_soy()}), 403
     dest = str(request.args.get("a") or "").strip().lower()
     toks = _mp_tokens()
     mio = toks.get(yo) or {}
