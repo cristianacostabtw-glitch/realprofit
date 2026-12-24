@@ -2621,6 +2621,14 @@ _SOLO_DASH = r"""
  // ---- CPs conectadas: Emma / agencia / desconectar (11-11-2026) ----
  function _cpEsc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
  function _cpSw(on,fn){ return '<span onclick="'+fn+'" style="cursor:pointer;display:inline-flex;align-items:center;width:40px;height:22px;border-radius:12px;padding:2px;box-sizing:border-box;background:'+(on?'#22c55e':'#334155')+';transition:background .15s"><span style="width:18px;height:18px;border-radius:50%;background:#fff;transform:translateX('+(on?'18px':'0')+');transition:transform .15s"></span></span>'; }
+ // 23-12-2026: interruptores "Subidor de anuncios" y "Suma al gasto diario" (prendidos por defecto)
+ function _cpSw1(on,fn,tit,si,no){ return '<div style="display:flex;align-items:center;gap:10px">'+_cpSw(on,fn)+'<div><div style="color:#f1f5f9;font-size:13px;font-weight:700">'+tit+' <span style="color:'+(on?'#22c55e':'#f87171')+'">'+(on?'S&Iacute;':'NO')+'</span></div><div style="color:#94a3b8;font-size:11.5px">'+(on?si:no)+'</div></div></div>'; }
+ function _cpSw2(i,a){ var sub=a.subidor!==false, gas=a.gasto!==false;
+  return _cpSw1(sub,'rpCpsSet('+i+',{subidor:'+(!sub)+'})','&iquest;Sale en el subidor de anuncios?','Aparece en Subir ADS','No aparece en Subir ADS')
+   +_cpSw1(gas,'rpCpsGasto('+i+')','&iquest;Suma al gasto diario?','Su gasto cuenta en el Dashboard y en la ganancia','Su gasto NO cuenta en el Dashboard ni en la ganancia'); }
+ window.rpCpsGasto=function(i){ var a=(window._rpCps||[])[i]; if(!a)return; var on=a.gasto!==false;
+  if(on && !confirm('Sacar el gasto de '+a.nombre+' de esta cuenta?\n\nDeja de sumar en el Dashboard y en la ganancia (todos los dias). Lo volves a prender cuando quieras.')) return;
+  rpCpsSet(i,{gasto:!on}); };
  function _cpDmy(f){ var p=String(f||'').split('-'); return p.length===3?(p[2]+'-'+p[1]+'-'+p[0]):f; }
  window.rpCpsLoad=function(){ var c=document.getElementById('rp-cps'); if(!c)return;
   fetch('/pf-cps').then(function(r){return r.json();}).then(function(j){ window._rpCps=(j&&j.cps)||[]; rpCpsPintar(); })
@@ -2641,7 +2649,7 @@ _SOLO_DASH = r"""
     +'<div style="flex:1;min-width:200px"><div style="font-weight:700;color:#f1f5f9;font-size:14.5px">'+_cpEsc(a.nombre)+'</div>'
     +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'+chips+'</div>'
     +'<div style="color:#64748b;font-size:11px;margin-top:5px">act_'+_cpEsc(a.id)+(a.sin_acceso?' &middot; sin acceso con el token':'')+'</div></div>'
-    +'<div>'+opt+'</div>'
+    +'<div style="display:flex;flex-direction:column;gap:10px">'+opt+(baja?'':_cpSw2(i,a))+'</div>'
     +(baja?'':'<button title="Desconectar esta CP" onclick="rpCpsBaja('+i+')" style="flex:none;background:#111c2b;border:1px solid #1e2b3d;color:#fca5a5;width:34px;height:34px;border-radius:9px;font-size:15px;cursor:pointer">&#10005;</button>')
     +'</div>'; });
   c.innerHTML=h+'<div id="rp-cps-st" style="font-size:12px;color:#94a3b8;margin-top:4px"></div>'; };
@@ -21582,6 +21590,7 @@ def pf_cps():
                     "portfolio": info.get("portfolio") or "", "moneda": info.get("moneda") or "",
                     "emma": _ads_cp_emma(email, acc), "agencia": _ads_cp_agencia(email, acc),
                     "baja_desde": _ads_cp_baja(email, acc),
+                    "gasto": _ads_cp_gasto(email, acc), "subidor": _ads_cp_subidor(email, acc),
                     "desde": (asig.get("extras_desde") or {}).get(acc) or asig.get("desde") or "", "sin_acceso": not info})
     return jsonify({"ok": True, "cps": out})
 
@@ -21602,6 +21611,9 @@ def pf_cps_set():
         campos["emma"] = bool(d["emma"])
     if "agencia" in d:
         campos["agencia"] = bool(d["agencia"])
+    for _sw in ("gasto", "subidor"):              # interruptores de Integraciones (23-12)
+        if isinstance(d.get(_sw), bool):
+            campos[_sw] = d[_sw]
     if "baja" in d:
         hoy = _dt.datetime.now(_dt.timezone(_dt.timedelta(hours=-3))).date().isoformat()
         # 22-12-2026 (Cristian): "desde" opcional (AAAA-MM-DD) para sacar una CP desde un dia pasado:
@@ -21617,7 +21629,8 @@ def pf_cps_set():
     c = _ads_cp_set(email, acc, campos)
     # Emma/agencia cambian el costo de TODOS los dias de esa CP; la baja solo de hoy en adelante.
     try:
-        _pf_invalidar(email, dias=(10 if set(campos) == {"baja_desde"} else 400))
+        if set(campos) != {"subidor"}:            # el del subidor no cambia ningun numero
+            _pf_invalidar(email, dias=(10 if set(campos) == {"baja_desde"} else 400))
     except Exception:
         pass
     try:
@@ -21860,6 +21873,32 @@ def _ads_cp_baja(email, acc) -> str:
     return str((_ads_cp_cfg(email).get(str(acc)) or {}).get("baja_desde") or "")[:10]
 
 
+# 23-12-2026 (Cristian): dos interruptores por CP en Integraciones, los dos PRENDIDOS por defecto.
+#  - "gasto": si suma al gasto del Dashboard (CEPE es de ebooks y no va en el profit de NoxaLab).
+#    Solo un False GUARDADO a mano la saca: sin dato, con dato raro o si algo falla, SUMA (nunca
+#    perder el gasto de una cuenta por un error).
+#  - "subidor": si sale en Subir ADS. Sin dato manda el "sin_subir" del codigo (las restringidas).
+def _ads_cp_gasto(email, acc) -> bool:
+    try:
+        return (_ads_cp_cfg(email).get(str(acc)) or {}).get("gasto") is not False
+    except Exception:
+        return True
+
+
+def _ads_cp_subidor(email, acc) -> bool:
+    try:
+        c = _ads_cp_cfg(email).get(str(acc)) or {}
+        if isinstance(c.get("subidor"), bool):
+            return c["subidor"]
+    except Exception:
+        pass
+    try:
+        return not any(str(v.get("ad_account") or "") == str(acc) and v.get("sin_subir")
+                       for v in _ADS_CUENTAS.values())
+    except Exception:
+        return True
+
+
 _META_AUTO_NO = {"964010428983612", "1134833092375782", "3402562649948484", "2187629285164060"}   # VA1, farmalab, read-only
 _META_AUTO = {"t": 0.0, "k": "", "ids": []}
 
@@ -21976,6 +22015,8 @@ def _meta_spend(email, desde, hasta):
     # y cada dia va al dolar de pauta de SU fecha (_dolar_pauta_dia: el de la liquidacion de Emma).
     # Los DOLARES no cambian: son los que cobra Meta. Lo que cambia es cuantos pesos cuesta cada uno.
     for acc in cuentas:
+        if not _ads_cp_gasto(email, acc):
+            continue                          # interruptor "Suma al gasto" apagado en Integraciones
         try:
             _mk = _marca_gasto(email, acc)
             _tka = _meta_tok_acc(acc, token)
@@ -22252,7 +22293,7 @@ def _meta_spend_agencia(email, desde, hasta) -> float:
     if not token:
         return 0.0
     tot = 0.0
-    for acc in [a for a in _ctx["cuentas"] if _ads_cp_agencia(email, a)]:
+    for acc in [a for a in _ctx["cuentas"] if _ads_cp_agencia(email, a) and _ads_cp_gasto(email, a)]:
         _h = str(hasta)[:10]
         _b = _ads_cp_baja(email, acc)
         if _b and _h >= _b:                       # desconectada: hasta el dia anterior
@@ -25832,13 +25873,14 @@ def pf_ads_cuentas():
     # (paso el 21-10-2026 con las dos cuentas nuevas del portfolio CP2). Ahora vienen todas con
     # un flag: la pantalla las muestra deshabilitadas y diciendo por que.
     _vu = {k: _ads_cfg_de(k) for k in _ADS_CUENTAS}
+    _yo = _user_actual()
     cs = [{"key": k, "nombre": v["nombre"], "presupuesto": v["presupuesto"], "copy": _vu[k].get("copy", ""),
            "titulo": _vu[k].get("titulo", ""), "subtitulo": _vu[k].get("subtitulo", ""),
            "landing": _vu[k].get("landing", ""), "portfolio": v.get("portfolio", ""),
            "acceso": bool((not accesibles) or str(v["ad_account"]) in accesibles
                           or (v.get("token_env") and _os.getenv(v["token_env"])
                               and _ads_token_usa_cuenta(_os.getenv(v["token_env"]), v["ad_account"])))}
-          for k, v in _ADS_CUENTAS.items() if not v.get("oculta") and not v.get("sin_subir") and _ads_cuenta_visible(v)]
+          for k, v in _ADS_CUENTAS.items() if not v.get("oculta") and _ads_cp_subidor(_yo, v["ad_account"]) and _ads_cuenta_visible(v)]
     return jsonify({"ok": True, "cuentas": cs, "token": bool(tok),
                     "n_sin_acceso": sum(1 for c in cs if not c["acceso"])})
 
@@ -44556,7 +44598,8 @@ def _mcp_ads_insights(email, d, h, nivel="account", campos=None, limite=500):
     token = tk.get("access_token") or _os.getenv("META_OWNER_TOKEN", "")
     if not token:
         return None, "No hay token de Meta conectado."
-    cuentas = [(k.upper(), v["ad_account"]) for k, v in _ADS_CUENTAS.items() if not v.get("solo_para")]
+    cuentas = [(k.upper(), v["ad_account"]) for k, v in _ADS_CUENTAS.items()
+               if not v.get("solo_para") and _ads_cp_gasto(email, v["ad_account"])]
     vistas, out = set(), []
     # DOS cotizaciones distintas, a proposito:
     #  - el GASTO se pasa al costo REAL del dolar de pauta (cotizacion / 0,9177521), que es lo
