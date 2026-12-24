@@ -7933,6 +7933,10 @@ def _mp_quien_tok(tok):
         return "", ""
 
 
+# cuenta de RealProfit -> cuenta de la que puede copiar el MercadoPago conectado (y solo esa)
+_MP_PASAR_DESDE = {"noxalaboficial@gmail.com": "cristianacostabtw@gmail.com"}
+
+
 @app.post("/pf-mp-pasar")
 def pf_mp_pasar():
     """23-12-2026 (Cristian: "en noxalaboficial tiene que tener el mercado pago de Noxalab SRL"). SOLO el
@@ -7940,14 +7944,18 @@ def pf_mp_pasar():
     igual que el boton Cambiar MP: primero congela lo cobrado por el MP viejo de esa cuenta hasta AHORA
     (dia compartido, ?fecha=hoy&mismo_dia=1) y despues guarda el token nuevo. Si el congelado falla no
     cambia nada. ?probar=1 solo dice que MP tiene cada una."""
-    yo = _user_actual()
-    if not yo or not (_ads_es_dueno(yo) or _ads_es_dueno(_quien_soy())):
-        return jsonify({"ok": False, "error": "solo el dueño", "cuenta": yo, "persona": _quien_soy()}), 403
-    dest = str(request.args.get("a") or "").strip().lower()
+    yo = str(_user_actual() or "").strip().lower()
     toks = _mp_tokens()
-    mio = toks.get(yo) or {}
-    if not dest or dest == str(yo).lower() or not mio.get("access_token"):
-        return jsonify({"ok": False, "error": "falta ?a= o el dueño no tiene MP conectado"}), 400
+    if yo in _MP_PASAR_DESDE:                 # la cuenta de ebooks toma el MP de NoxaLab (SRL)
+        dest = yo
+        mio = toks.get(_MP_PASAR_DESDE[yo]) or {}
+    elif yo and (_ads_es_dueno(yo) or _ads_es_dueno(_quien_soy())):
+        dest = str(request.args.get("a") or "").strip().lower()
+        mio = toks.get(yo) or {}
+    else:
+        return jsonify({"ok": False, "error": "solo el dueño"}), 403
+    if not dest or dest == yo and yo not in _MP_PASAR_DESDE or not mio.get("access_token"):
+        return jsonify({"ok": False, "error": "falta ?a= o la cuenta de origen no tiene MP conectado"}), 400
     suyo = toks.get(dest) or {}
     nuevo = _mp_quien_tok(mio.get("access_token"))
     viejo = _mp_quien_tok(suyo.get("access_token")) if suyo.get("access_token") else ("", "")
