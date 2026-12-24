@@ -20287,8 +20287,13 @@ def _meli_resumen(email, desde, hasta):
             _pg_c = _mp_pagos_con_token(_tk_c, _desde_c, hasta)
             if _pg_c is None and _res_c:
                 _canal_fallo("mp")             # sin pagos de MP: envio/retenciones faltarian
+            # 24-12: solo las cuentas MONOTRIBUTO (VISIONPURE_ARGENTINA = NX) van sin IVA. Otra agregada
+            # (ej. la de NOXALAB SRL, Responsable Inscripto) suma debito y credito de IVA como la principal.
+            _es_mono = (str(_cta.get("nick") or "").strip().upper() in _ML_MONO_NICKS
+                        or not str(_cta.get("nick") or "").strip())
             for _o in _res_c:
-                _o["_rp_mono"] = True
+                if _es_mono:
+                    _o["_rp_mono"] = True
                 _pm_c = (_pg_c or {}).get(str(_o.get("id") or ""))
                 if _pm_c:
                     _o["_rp_pago"] = _pm_c
@@ -31483,6 +31488,9 @@ def _meli_clave_de(email, clave):
     if clave == email or clave.startswith(email + "#"):
         return clave if (_meli_tokens().get(clave) or {}).get("access_token") else None
     return None
+
+
+_ML_MONO_NICKS = {"VISIONPURE_ARGENTINA"}      # cuentas de ML agregadas que son MONOTRIBUTO (sin IVA)
 
 
 def _meli_cuentas(email):
