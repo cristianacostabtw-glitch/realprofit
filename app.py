@@ -7829,7 +7829,7 @@ def pf_cambiar_mp():
     """Cambio de cuenta de MercadoPago. Congela el histórico de la cuenta ACTUAL hasta el día
     ANTERIOR a ?fecha y guarda la fecha de switch. Desde las 00:00 de ?fecha se costea con el MP
     nuevo. Después el frontend redirige al OAuth (/conectar-mp) para conectar la cuenta nueva."""
-    email = _user_actual()
+    email = getattr(request, "_mp_como", None) or _user_actual()   # _mp_como: /pf-mp-pasar (dueño)
     if not email:
         return jsonify({"ok": False, "error": "sin sesión"})
     fecha = (request.args.get("fecha") or request.form.get("fecha") or "").strip()
@@ -7920,6 +7920,63 @@ def pf_cambiar_mp():
         pass
     return jsonify({"ok": True, "email": email, "pagos": len(guardados), "fecha": fecha, "congelado_hasta": hasta,
                     "dia_compartido": bool(mismo_dia)})
+
+
+def _mp_quien_tok(tok):
+    """(id, nickname) de la cuenta de MP de ese token, o ('', '') si no se pudo."""
+    try:
+        r = requests.get("https://api.mercadopago.com/users/me",
+                         headers={"Authorization": "Bearer " + str(tok or "")}, timeout=15)
+        j = r.json() if r.status_code == 200 else {}
+        return str(j.get("id") or ""), str(j.get("nickname") or "")
+    except Exception:
+        return "", ""
+
+
+@app.post("/pf-mp-pasar")
+def pf_mp_pasar():
+    """23-12-2026 (Cristian: "en noxalaboficial tiene que tener el mercado pago de Noxalab SRL"). SOLO el
+    dueño: le pone a otra cuenta de RealProfit (?a=email) el MercadoPago que tiene conectado el dueño,
+    igual que el boton Cambiar MP: primero congela lo cobrado por el MP viejo de esa cuenta hasta AHORA
+    (dia compartido, ?fecha=hoy&mismo_dia=1) y despues guarda el token nuevo. Si el congelado falla no
+    cambia nada. ?probar=1 solo dice que MP tiene cada una."""
+    yo = _user_actual()
+    if not yo or not _ads_es_dueno(yo):
+        return jsonify({"ok": False, "error": "solo el dueño"}), 403
+    dest = str(request.args.get("a") or "").strip().lower()
+    toks = _mp_tokens()
+    mio = toks.get(yo) or {}
+    if not dest or dest == str(yo).lower() or not mio.get("access_token"):
+        return jsonify({"ok": False, "error": "falta ?a= o el dueño no tiene MP conectado"}), 400
+    suyo = toks.get(dest) or {}
+    nuevo = _mp_quien_tok(mio.get("access_token"))
+    viejo = _mp_quien_tok(suyo.get("access_token")) if suyo.get("access_token") else ("", "")
+    info = {"destino": dest, "mp_nuevo": nuevo[1] + " · ID " + nuevo[0], "mp_viejo": (viejo[1] + " · ID " + viejo[0]) if viejo[0] else ""}
+    if request.args.get("probar") == "1":
+        return jsonify({"ok": True, "probar": True, **info})
+    if viejo[0] and viejo[0] == nuevo[0]:
+        return jsonify({"ok": True, "ya_estaba": True, **info})
+    cong = None
+    if suyo.get("access_token"):                      # congelar lo del MP viejo (si tenia uno)
+        request._mp_como = dest
+        try:
+            rr = pf_cambiar_mp()
+        finally:
+            request._mp_como = None
+        cong = rr.get_json() if hasattr(rr, "get_json") else None
+        if not cong or not cong.get("ok"):
+            return jsonify({"ok": False, "error": "no se pudo congelar el MP viejo: %s" % ((cong or {}).get("error") or "?"), **info})
+    _mp_save_token(dest, dict(mio))
+    try:
+        _MP_QUIEN.pop(dest, None)
+        _MP_COST_CACHE.clear(); _MP_LISTA_CACHE.clear()
+    except Exception:
+        pass
+    try:
+        _pf_invalidar(dest, dias=10)
+    except Exception:
+        pass
+    return jsonify({"ok": True, "congelado": cong, **info})
 
 
 @app.get("/pf-cambio-mp-estado")
