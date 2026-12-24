@@ -19802,7 +19802,7 @@ def _mp_pagos_lista(email, desde, hasta):
             _nm = str(_c.get("name") or "")
             _am = float(((_c.get("amounts") or {}).get("original")) or _c.get("amount") or 0)
             _cargos[_nm] = round(_cargos.get(_nm, 0.0) + _am, 2)
-            if "payer" in _nm:
+            if "payer" in _nm or "debitos_creditos" in _nm:   # 23-12: impuesto al cheque (Ley 25.413, SRL) = COSTO, no retencion de IIBB
                 continue
             if _c.get("type") == "tax" or _nm.startswith("tax_withholding") or "iibb" in _nm.lower():
                 _ret += _am
@@ -19860,7 +19860,7 @@ def _mp_pagos_lista(email, desde, hasta):
                     # (20 al 29-09-2026), 36 tipos de cargo, las 34 fiscales son todas IIBB. Queda
                     # separado igual para que el dia que aparezca una entre sola donde va.
                     # "payer" NO entra: ese es el impuesto al cheque, un cargo real, no pago a cuenta.
-                    if "payer" in _nm:
+                    if "payer" in _nm or "debitos_creditos" in _nm:   # 23-12: impuesto al cheque (Ley 25.413, SRL) = COSTO, no retencion de IIBB
                         continue
                     _low = _nm.lower()
                     if "iva" in _low or "percep" in _low:
