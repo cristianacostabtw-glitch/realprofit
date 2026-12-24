@@ -21718,6 +21718,11 @@ META_CUENTAS_ASIGNADAS["noxalaboficial@gmail.com"]["emma"] = False   # ebooks: P
 # Suma en ebooks SOLO desde el 07-12 (antes era pauta de NoxaLab): "extras_desde" por cuenta.
 META_CUENTAS_ASIGNADAS["noxalaboficial@gmail.com"]["extras"] = []          # 22-12: CP N volvio a NoxaLab (ver arriba)
 META_CUENTAS_ASIGNADAS["noxalaboficial@gmail.com"]["extras_desde"] = {}
+# 23-12-2026 (Cristian): CEPE 1054832160970191 es de EBOOKS (guias Biblio Books). Suma en esta cuenta desde
+# hoy (23-12, su primer dia de ebooks; el 22-12 no gasto). En NoxaLab queda solo para Subir ADS, con el
+# interruptor "Suma al gasto" apagado en Integraciones.
+META_CUENTAS_ASIGNADAS["noxalaboficial@gmail.com"]["extras"] = ["1054832160970191"]
+META_CUENTAS_ASIGNADAS["noxalaboficial@gmail.com"]["extras_desde"] = {"1054832160970191": "2026-12-23"}
 # 21-11-2026 (Cristian): las cuentas del portafolio "CP 3" van SOLO a la cuenta de RealProfit de
 # Gulab (farmalab.contacto@gmail.com), nunca a NoxaLab. Token del usuario del sistema realprofit-cp3
 # (app REALPROFIT CP3 1716093049939395) en la env META_TOKEN_CP3. Suman desde el 22-11 (lo de antes
@@ -21855,7 +21860,8 @@ def _ads_cp_emma(email, acc) -> bool:
     if "emma" in c:
         return bool(c["emma"])
     asig = META_CUENTAS_ASIGNADAS.get(str(email or "").strip().lower()) or {}
-    if asig and str(asig.get("cuenta")) == str(acc) and "emma" in asig:
+    if asig and "emma" in asig and (str(asig.get("cuenta")) == str(acc)
+                                    or str(acc) in [str(x) for x in (asig.get("extras") or [])]):
         return bool(asig["emma"])
     return True
 
@@ -23689,6 +23695,14 @@ _ADS_CUENTAS["cp23"] = dict(_ADS_CUENTAS["cp6"], nombre="CEPE", ad_account="1054
                             # CEPE pauta las guias de Biblio Books: sin el pixel/pagina/copy de NoxaLab precargados
                             # (LIMPIEZA ANASHEI no esta en CEPE y salia "pixel no asignado"). Se elige uno de los 6 "Biblio - ...".
                             page="1518522618010532", pixel="", ig="", landing="", titulo="", subtitulo="", copy="")
+# 23-12-2026 (Cristian): en la cuenta de EBOOKS (noxalaboficial) CEPE sale con SU config: pagina Biblioteca Digital
+# y solo los pixeles de ebooks (los "Biblio - ..." que se vayan creando + pixi 1 Foto Facil + pixi 2 Biblio Books).
+# La de NoxaLab (cp23) no se le muestra a esa cuenta (no_para).
+_ADS_CUENTAS["cp23"]["no_para"] = ["noxalaboficial@gmail.com"]
+_ADS_CUENTAS["cp24"] = dict(_ADS_CUENTAS["cp23"], nombre="CEPE (ebooks)", no_para=[],
+                            solo_para=["noxalaboficial@gmail.com"],
+                            paginas_solo=["1518522618010532"],
+                            pixels_solo={"prefijos": ["biblio"], "ids": ["1849994119662813", "1186765673739340"]})
 
 # 22-12-2026 (Cristian): en Subir ADS NO van las cuentas restringidas/baneadas. Usables: CEPE (CP1), CP PESOS y CP N (CP2),
 # Brrr y ANUEL BRR (CP Peton). "sin_subir" solo las saca del selector: su gasto viejo sigue sumando en el Dashboard.
@@ -25719,6 +25733,8 @@ def _ads_cuenta_visible(cfg) -> bool:
         u = ""
     if not u:
         return False
+    if u in [str(x).strip().lower() for x in ((cfg or {}).get("no_para") or [])]:
+        return False                     # esa cuenta usa otra config de la misma CP (CEPE ebooks, 23-12)
     sp = [str(x).strip().lower() for x in ((cfg or {}).get("solo_para") or [])]
     if sp:
         return u in sp
@@ -26041,6 +26057,15 @@ def pf_ads_identidad():
         if _igp.get("id") and not any(str(i.get("id")) == str(_igp["id"]) for i in igs):
             igs.append({"id": str(_igp["id"]), "name": "@" + (_igp.get("username") or "")})
     pages = [p for p in pages if str(p.get("id")) not in _ADS_PAGINAS_BANEADAS]   # 22-12: NoxaLab Argentina baneada
+    # 23-12-2026: config que muestra SOLO sus paginas / pixeles (CEPE en la cuenta de ebooks)
+    if cfg.get("paginas_solo"):
+        pages = [p for p in pages if str(p.get("id")) in [str(x) for x in cfg["paginas_solo"]]]
+    _pxs = cfg.get("pixels_solo") or {}
+    if _pxs:
+        _pre = [str(x).lower() for x in (_pxs.get("prefijos") or [])]
+        _ids = [str(x) for x in (_pxs.get("ids") or [])]
+        pixels = [x for x in pixels if str(x.get("id")) in _ids
+                  or any(str(x.get("name") or "").strip().lower().startswith(p) for p in _pre)]
     if cfg.get("page") and cfg["page"] not in seen:                # la del config, con su NOMBRE REAL
         nm = ""
         try:
