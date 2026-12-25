@@ -31297,7 +31297,9 @@ def _meli_cuenta_activa(email):
         pth = request.path or ""
         if not (pth == "/meli" or pth.startswith("/meli/")):
             return None
-        cl = _meli_clave_de(email, request.cookies.get("rp_meli_cta") or "")
+        # 25-12: ?cta=<clave> elige la cuenta SOLO para ese pedido (sin tocar la cookie del selector)
+        _q = request.args.get("cta") or ""
+        cl = _meli_clave_de(email, _q or request.cookies.get("rp_meli_cta") or "")
         return cl if cl and cl != email else None
     except Exception:
         return None
