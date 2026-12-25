@@ -5386,7 +5386,7 @@ _SOLO_DASH = r"""
          '<div class="days"><div class="n"><b>'+d+'</b> días</div><div class="l">te alcanza a este ritmo</div></div></div>'+
        (p.pend_despacho>0?'<div class="stk-sub">En el estante &asymp; <b>'+(p.stock+p.pend_despacho).toLocaleString('es-AR')+' '+u+'</b> &middot; incluye '+p.pend_despacho.toLocaleString('es-AR')+' '+u+' vendidos y pagados en la tienda que todavía no salieron</div>':'')+'<div class="cov"><div class="covbar"><b style="width:'+cov+'%"></b><s style="left:50%"></s></div><div class="covlb"><span>0</span><span>10 días &middot; sano</span><span>20+</span></div></div>'+
      '</div>'+
-     (p.meli_extra>0?'<div class="stk-sub" style="margin-top:10px;font-size:13px">En <b>Mercado Libre</b>: <b style="color:#ffe600;font-size:15px">'+(Math.max(0,p.stock)+p.meli_extra).toLocaleString('es-AR')+' '+u+'</b> &middot; '+p.stock.toLocaleString('es-AR')+' reales (tienda y Mercado Libre) + '+p.meli_extra.toLocaleString('es-AR')+' de reserva solo para Mercado Libre (se empieza a usar cuando el real llega a 0; la tienda no la toca) <input id="mlx-'+id+'" class="f sm" type="number" min="0" value="'+p.meli_extra+'" style="width:90px;margin-left:8px"><button class="btn-dep" style="margin-left:6px;padding:6px 10px" onclick="rpStkMlx(\''+p.id+'\')">Guardar</button></div>':'')+
+     (p.meli_extra>0?'<div class="stk-sub" style="margin-top:10px;font-size:13px">En <b>Mercado Libre</b>: <b style="color:#ffe600;font-size:15px">'+(Math.max(0,p.stock)+p.meli_extra).toLocaleString('es-AR')+' '+u+'</b> &middot; '+p.stock.toLocaleString('es-AR')+' reales (tienda y Mercado Libre) + '+p.meli_extra.toLocaleString('es-AR')+' de reserva (potes azules: solo la gastan las ventas de NOXALABB; la tienda y las otras cuentas no la tocan) <input id="mlx-'+id+'" class="f sm" type="number" min="0" value="'+p.meli_extra+'" style="width:90px;margin-left:8px"><button class="btn-dep" style="margin-left:6px;padding:6px 10px" onclick="rpStkMlx(\''+p.id+'\')">Guardar</button></div>':'')+
      '<div class="tiles">'+tile('En stock',p.stock.toLocaleString('es-AR')+' <small>'+u+'</small>','')+tile('Valor en stock',ars(p.stock*(p.costo||0)),'accent')+tile('Venta por día',rate+' <small>'+u+'/día</small>','')+tile('Valor por '+usg,ars(p.costo||0),'')+'</div>'+
      '<div class="sec"><span class="bb"></span><h2>Proyección de ventas</h2><span class="x">ritmo actual '+rate+' '+u+'/día &middot; hoy van '+(p.hoy||0)+'</span></div>'+
      '<div class="card proj">'+
@@ -8800,13 +8800,13 @@ def _stk_aplicar(prods, ledE, ords, ml_pid, hoy):
                 continue
             dx = {}
             for pid, n in target.items():
-                # 21-12-2026 (Cristian): meli_extra = RESERVA solo para Mercado Libre. Tienda y ML
-                # gastan del stock real; cuando el real llega a 0, SOLO las ventas de ML siguen
-                # gastando de la reserva. La tienda nunca la toca.
+                # 25-12-2026 (Cristian): meli_extra = RESERVA de los potes AZULES, SOLO para las ventas
+                # de la cuenta NOXALAB SRL (NOXALABB, _ML_RESERVA_NICKS). Esas ventas salen PRIMERO de la
+                # reserva (y si se acaba, del real). La tienda y las otras cuentas de ML nunca la tocan.
                 xn = 0
-                if key.startswith("ml:") and int(prods[pid].get("meli_extra") or 0) > 0:
-                    _real = max(0, int(prods[pid].get("stock") or 0))
-                    xn = min(max(0, n - _real), int(prods[pid].get("meli_extra") or 0))
+                if (key.startswith("ml:") and o.get("v") == "res"
+                        and int(prods[pid].get("meli_extra") or 0) > 0):
+                    xn = min(n, int(prods[pid].get("meli_extra") or 0))
                     prods[pid]["meli_extra"] = int(prods[pid].get("meli_extra") or 0) - xn
                     if xn:
                         dx[pid] = xn
@@ -8958,9 +8958,14 @@ def _stock_sync(email, esperar=True, deadline_s=None):
                 for _tkc, _uidc, _nk in _ctas:
                     _r = _stk_fetch_ml(_tkc, _uidc, filtro, deadline, latir)
                     _por[_nk or str(_uidc)] = {"traidas": len(_r), "resp": _STK_ML_ULT[0]}
+                    for _o in _r:
+                        _o["_rp_vend"] = _nk
                     _mlt.extend(_r)
                 for o in _mlt:
-                    nuevos["ml:%s" % o.get("id")] = _stk_ord_ml(o)
+                    _eo = _stk_ord_ml(o)
+                    if str(o.get("_rp_vend") or "").strip().upper() in _ML_RESERVA_NICKS:
+                        _eo["v"] = "res"          # cuenta de los potes de la reserva (NOXALABB)
+                    nuevos["ml:%s" % o.get("id")] = _eo
                 _ml_diag = {"traidas": len(_mlt), "filtro": filtro, "ts": _time.time(), "cuentas": _por,
                             "con_potes": sum(1 for o in _mlt if (_stk_ord_ml(o).get("q") or {}))}
                 _stk_est_put(email, ml_diag=_ml_diag)
@@ -31489,6 +31494,8 @@ def _meli_clave_de(email, clave):
         return clave if (_meli_tokens().get(clave) or {}).get("access_token") else None
     return None
 
+
+_ML_RESERVA_NICKS = {"NOXALABB"}            # cuentas de ML que gastan la reserva (meli_extra): potes azules
 
 _ML_MONO_NICKS = {"VISIONPURE_ARGENTINA"}      # cuentas de ML agregadas que son MONOTRIBUTO (sin IVA)
 
