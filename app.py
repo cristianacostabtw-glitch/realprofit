@@ -15208,12 +15208,22 @@ def _meli_etq_pubs_traer(email, tope=600):
         return None, "%s: %s" % (type(e).__name__, str(e)[:100])
 
     def _lote(chunk):
+        # 26-12: ML a veces devuelve un OBJETO de error en vez de la lista (desde el 21-12) y la
+        # pantalla quedaba en "No encontre publicaciones". Si no viene lista, de a una con
+        # _meli_items_multi (mismo arreglo que publicaciones y stock).
         try:
             rr = requests.get("%s/items" % MELI_API, headers=h, timeout=25,
                               params={"ids": ",".join(chunk), "include_attributes": "all",
                                       "attributes": "id,title,status,thumbnail,secure_thumbnail,"
                                                     "seller_custom_field,attributes,variations"})
-            return (rr.json() if rr.content else []) or []
+            arr = rr.json() if rr.content else []
+            if isinstance(arr, list) and arr:
+                return arr
+        except Exception:
+            pass
+        try:
+            return _meli_items_multi(tok, chunk, "id,title,status,thumbnail,secure_thumbnail,"
+                                                 "seller_custom_field,attributes,variations") or []
         except Exception:
             return []
 
@@ -15266,7 +15276,8 @@ def _meli_etq_pubs(email, fresco=False):
         d = d if isinstance(d, dict) else {}
     except Exception:
         d = {}
-    c = d.get(str(email)) or {}
+    _ck = str(_meli_cuenta_activa(email) or email)   # 26-12: cache por CUENTA de ML (selector / ?cta=)
+    c = d.get(_ck) or {}
     if not fresco and c.get("filas") is not None and (_time.time() - float(c.get("ts") or 0)) < _MELI_ETQ_PUBS_TTL:
         return c["filas"], "", int(_time.time() - float(c.get("ts") or 0))
     filas, err = _meli_etq_pubs_traer(email)
@@ -15275,7 +15286,7 @@ def _meli_etq_pubs(email, fresco=False):
             return c["filas"], "", int(_time.time() - float(c.get("ts") or 0))
         return None, err, 0
     try:
-        d[str(email)] = {"ts": _time.time(), "filas": filas}
+        d[_ck] = {"ts": _time.time(), "filas": filas}
         tmp = _MELI_ETQ_PUBS_F.with_name("%s.%d.tmp" % (_MELI_ETQ_PUBS_F.name, _os.getpid()))
         tmp.write_text(_json.dumps(d, ensure_ascii=False), encoding="utf-8")
         _os.replace(str(tmp), str(_MELI_ETQ_PUBS_F))
