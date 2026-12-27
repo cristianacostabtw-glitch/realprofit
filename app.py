@@ -9524,7 +9524,16 @@ def _be_ventas_ctx(email, orders, desde, hasta, dias):
     el breakeven ... de cada venta" en vez del neto). Pagos de MP matcheados (hasta 30 dias, para
     que la tabla no se haga lenta; mas atras se estima con las comisiones cargadas)."""
     ctx = {"email": email, "costos": (_costos().get(email) or {}), "skus": _skus_map(email),
-           "emap": None, "ri": False, "br": {}, "ba": {}, "mp": False, "cu": _comis_user(email)}
+           "emap": None, "ri": False, "br": {}, "ba": {}, "mp": False, "cu": _comis_user(email), "f_ads": 0.0}
+    # La PAUTA tambien da credito de IVA (27-12, Cristian: "el IVA a pagar de la venta tiene el IVA
+    # a favor de la pauta"). Mismo factor que el Break Even del Dashboard (be_ads_iva_pct, ultima
+    # foto del dashboard): break even = contribucion / (1 - f).
+    try:
+        _f = float((((_load_last_blob(email) or {}).get("raw") or {}).get("be_ads_iva_pct") or 0)) / 100.0
+        if 0.0 <= _f < 0.25:
+            ctx["f_ads"] = _f
+    except Exception:
+        pass
     try:
         ctx["emap"] = _envialo_costos(email)
     except Exception:
@@ -9574,6 +9583,8 @@ def _be_venta(ctx, o, num, tot):
     if ctx["ri"]:
         ful_cred = 0.0 if _ful_sin_iva(dia) else ful / (1.0 + FULFILLMENT_RECARGO_PCT / 100.0)
         be -= tot * _IVA_F_VTA - (costo_prod + fee + envio + ful_cred) * _IVA_F_CMP
+        if be > 0 and ctx.get("f_ads"):
+            be = be / (1.0 - ctx["f_ads"])
     return be
 
 
