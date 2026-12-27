@@ -4619,13 +4619,13 @@ _SOLO_DASH = r"""
         +'<td style=\"'+tdb+'\"><span style=\"background:'+(pend?'#241a0e':'#0e2a1c')+';border:1px solid '+(pend?'#4a3a1a':'#17492f')+';color:'+(pend?'#f0b429':'#34d399')+';font-size:11px;font-weight:700;border-radius:14px;padding:2px 9px\">'+esc(v.estado)+'</span></td>'
         +'<td style=\"'+tdb+';color:#93a3b8\">'+vtFecha(v.fecha)+'</td>'
         +'<td style=\"'+tdb+';text-align:right\">'+fmt(v.total)+'</td>'
-        +'<td style=\"'+tdb+';text-align:right;color:#34d399;font-weight:700\">'+fmt(v.neto)+'</td>'
+        +'<td style=\"'+tdb+';text-align:right;color:#34d399;font-weight:700\">'+(v.be==null?'—':fmt(v.be))+'</td>'
         +'<td style=\"'+tdb+';text-align:right;color:#5aa2f5;font-size:12.5px\">ver ›</td></tr>'; }).join('');
     var cnt=document.getElementById('rp-vt-cnt'); if(cnt) cnt.textContent= tot? ((ini+1)+'–'+Math.min(ini+_vt.per,tot)+' de '+tot+' órdenes') : '0 órdenes';
     var pgn=document.getElementById('rp-vt-pgn'); if(pgn) pgn.textContent=_vt.page+' / '+pages;
     var db=document.querySelectorAll('#rp-vt-dias button'); for(var i=0;i<db.length;i++){ var on=(+db[i].getAttribute('data-d')===_vt.dias); db[i].style.background=on?'#5aa2f5':'transparent'; db[i].style.color=on?'#04121f':'#93a3b8'; }
     var pb=document.querySelectorAll('#rp-vt-pp button'); for(var j=0;j<pb.length;j++){ var o2=(+pb[j].getAttribute('data-n')===_vt.per); pb[j].style.background=o2?'#5aa2f5':'#0b1220'; pb[j].style.color=o2?'#04121f':'#93a3b8'; pb[j].style.borderColor=o2?'#5aa2f5':'#1e2b3d'; } }
-  function vtCSV(){ var rows=[['N','Origen','Estado','Fecha','Total','Neto']].concat(_vt.data.map(function(v){return [v.num,v.origen,v.estado,v.fecha,v.total,v.neto];}));
+  function vtCSV(){ var rows=[['N','Origen','Estado','Fecha','Total','Break even']].concat(_vt.data.map(function(v){return [v.num,v.origen,v.estado,v.fecha,v.total,(v.be==null?'':v.be)];}));
     var csv=rows.map(function(r){return r.join(',');}).join('\n'); var a=document.createElement('a'); a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(csv); a.download='ventas.csv'; a.click(); }
   function tablaVentas(){
     var head=leafTxt('Últimas ventas');
@@ -4644,7 +4644,7 @@ _SOLO_DASH = r"""
       +['7','14','30','60','90'].map(function(d){return '<button data-d=\"'+d+'\" style=\"background:transparent;border:0;color:#93a3b8;padding:7px 12px;font-size:12.5px;font-weight:700;cursor:pointer\">'+d+'d</button>';}).join('')+'</div></div></div>'
       +'<div style=\"overflow-x:auto\"><table style=\"width:100%;border-collapse:collapse\"><thead><tr>'
       +'<th style=\"'+TH+';text-align:left\">Nº Venta</th><th style=\"'+TH+';text-align:left\">Origen</th><th style=\"'+TH+';text-align:left\">Estado</th><th style=\"'+TH+';text-align:left\">Fecha</th>'
-      +'<th style=\"'+TH+';text-align:right\">Total</th><th style=\"'+TH+';text-align:right\">Neto</th><th style=\"'+TH+';text-align:right\">Acción</th>'
+      +'<th style=\"'+TH+';text-align:right\">Total</th><th style=\"'+TH+';text-align:right\" title=\"Lo máximo que podés gastar en ads en esta venta sin perder plata\">Break even</th><th style=\"'+TH+';text-align:right\">Acción</th>'
       +'</tr></thead><tbody id=\"rp-vt-body\"></tbody></table></div>'
       +'<div style=\"display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;color:#93a3b8;font-size:12.5px\"><span id=\"rp-vt-cnt\">—</span>'
       +'<div style=\"display:flex;gap:16px;align-items:center;flex-wrap:wrap\"><div id=\"rp-vt-pp\" style=\"display:flex;align-items:center;gap:6px\"><span>Por página</span>'
@@ -9519,6 +9519,64 @@ def _tn_ventas(email, desde, hasta):
     return out
 
 
+def _be_ventas_ctx(email, orders, desde, hasta, dias):
+    """Contexto para el BREAK EVEN de cada venta de 'Ultimas ventas' (26-12, Cristian: "que se vea
+    el breakeven ... de cada venta" en vez del neto). Pagos de MP matcheados (hasta 30 dias, para
+    que la tabla no se haga lenta; mas atras se estima con las comisiones cargadas)."""
+    ctx = {"email": email, "costos": (_costos().get(email) or {}), "skus": _skus_map(email),
+           "emap": None, "ri": False, "br": {}, "ba": {}, "mp": False, "cu": _comis_user(email)}
+    try:
+        ctx["emap"] = _envialo_costos(email)
+    except Exception:
+        pass
+    try:
+        ctx["ri"] = _comis_ri(email)
+    except Exception:
+        pass
+    if dias <= 30:
+        try:
+            pagos = _mp_pagos_lista(email, desde, hasta)
+            if pagos:
+                ctx["br"], ctx["ba"] = _mp_bolsas(pagos, orders)
+                ctx["mp"] = True
+        except Exception:
+            pass
+    return ctx
+
+
+def _be_venta(ctx, o, num, tot):
+    """Lo maximo que se puede pagar de ads por ESTA venta sin perder: mismo criterio que el Break
+    Even CPA del Dashboard pero con el ticket de la venta. Lo que entra por MP (comision, cuotas y
+    retencion reales si matchea) menos 0,6% tienda, IIBB, producto, envio, fulfillment y, si es
+    Responsable Inscripto, el IVA a pagar de la venta."""
+    if tot <= 0:
+        return 0.0
+    email = ctx["email"]
+    costo_prod = 0.0
+    for li in (o.get("line_items") or []):
+        cu = ctx["costos"].get(str(li.get("product_id") or ""))
+        if cu:
+            costo_prod += _costo_qty(cu, _q_linea(ctx["skus"], li))
+    pago = None
+    if ctx["mp"]:
+        pago = _mp_match_pedido(o, num, tot, ctx["br"], ctx["ba"])[0]
+    if pago:
+        net_mp = float(pago.get("net") or 0)
+        fee = float(pago.get("fee_mp") or 0) + float(pago.get("fee_cuotas") or 0)
+    else:
+        c = ctx["cu"]
+        fee = tot * (c["mp_comision"] + c["mp_cuotas"]) * (1 + c["iva"] / 100.0) / 100.0
+        net_mp = tot - fee
+    envio = _envio_de_pedido(email, o, ctx["emap"])[0]
+    dia = _dia_ar(o.get("created_at")) or _hoy()
+    ful = _oper_orden(dia)
+    be = net_mp - tot * TIENDA_PCT / 100.0 - tot * IIBB_PCT / 100.0 - costo_prod - envio - ful
+    if ctx["ri"]:
+        ful_cred = 0.0 if _ful_sin_iva(dia) else ful / (1.0 + FULFILLMENT_RECARGO_PCT / 100.0)
+        be -= tot * _IVA_F_VTA - (costo_prod + fee + envio + ful_cred) * _IVA_F_CMP
+    return be
+
+
 @app.get("/pf-ventas")
 def pf_ventas():
     """Órdenes reales (Shopify + Tiendanube) de los últimos `dias` días para 'Últimas ventas'.
@@ -9537,15 +9595,21 @@ def pf_ventas():
     if tk and tk.get("access_token"):
         try:
             orders = _shopify_orders(tk.get("shop"), tk.get("access_token"), desde, hasta)
+            orders = [o for o in orders if not o.get("cancelled_at")]
+            _bev = _be_ventas_ctx(email, orders, desde, hasta, dias)
             for o in orders:
-                if o.get("cancelled_at"):
-                    continue
                 tot = float(o.get("total_price") or o.get("current_total_price") or 0)
                 num = str(o.get("order_number") or o.get("name") or "").replace("#", "").strip()
+                be = None
+                try:
+                    be = _be_venta(_bev, o, num, tot)
+                except Exception:
+                    be = None
                 out.append({"num": num, "origen": "Shopify",
                             "estado": _ESTADO_TXT.get((o.get("financial_status") or "").lower(), "—"),
                             "fecha": o.get("created_at") or "", "total": round(tot, 2),
-                            "neto": round(tot * (1 - TIENDA_PCT / 100.0), 2)})
+                            "neto": round(tot * (1 - TIENDA_PCT / 100.0), 2),
+                            "be": (round(be, 2) if be is not None else None)})
         except Exception:
             pass
     tn = _tn_ventas(email, desde, hasta)
