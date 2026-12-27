@@ -16381,7 +16381,7 @@ def meli_pendientes_lista():
     if not _fr:
         _ts, _fd = _meli_listos_disco(email)
         _edad = (_time.time() - _ts) if _ts else 1e9
-        if _fd is not None and _edad < 1800:          # hasta media hora: sirve y refresca
+        if _fd is not None and _edad < 21600:         # hasta 6 hs (27-12: con 115 envios el barrido tarda 40 s): sirve verificado y refresca
             if _edad > 45 and _meli_refresco_tomar(email):
                 _meli_refrescar_atras(email)
                 _refrescando = True
@@ -46509,90 +46509,6 @@ function hist(){fetch('/pf-surfeo/historial?dias=30').then(r=>r.json()).then(fun
  $('#hist').innerHTML=h+'</table>';});}
 cargar();hist();setInterval(function(){cargar();hist();},60000);
 </script></body></html>"""
-
-
-# ═══════════════════ AVISADOR DE VENTAS (Shopify → Mac de Cristian) ═══════════════════
-# 27-12: Cristian quiere que cada venta de Shopify le salte en la Mac con el logo y el cha-ching,
-# al mismo tiempo que entra (la app de Shopify no corre en Mac). Cada tienda manda su webhook
-# "Creación de pedido" a /aviso-venta/<clave>/<tienda>; la Mac pregunta cada pocos segundos
-# /aviso-venta/<clave>/nuevas?desde=<id> y muestra la notificación.
-# La clave NO está en el repo (es público): solo su sha256. Se guarda el mínimo (nro, nombre,
-# total, productos) y solo las últimas 300.
-import hashlib as _hashlib_av
-
-_AV_CLAVE_SHA = "ed87151aae32cd9bc0853cff6e377399a2d771ffdd2d8afbf1a9777c0410ff05"
-_AV_ARCH = DATA_DIR / "avisos_venta.json"
-_AV_LOCK = threading.Lock()
-
-
-def _av_ok(clave):
-    try:
-        return _secrets.compare_digest(_hashlib_av.sha256((clave or "").encode()).hexdigest(),
-                                       _AV_CLAVE_SHA)
-    except Exception:
-        return False
-
-
-def _av_leer():
-    try:
-        return _json.loads(_AV_ARCH.read_text(encoding="utf-8"))
-    except Exception:
-        return {"ult": 0, "ev": []}
-
-
-def _av_pesos(n):
-    try:
-        return "$" + format(int(round(float(n or 0))), ",d").replace(",", ".")
-    except Exception:
-        return str(n or "")
-
-
-@app.route("/aviso-venta/<clave>/<tienda>", methods=["POST"])
-@limiter.exempt
-def aviso_venta_recibir(clave, tienda):
-    if not _av_ok(clave):
-        return Response("no existe", status=404, mimetype="text/plain")
-    if tienda == "nuevas":
-        return Response("no", status=405, mimetype="text/plain")
-    o = request.get_json(silent=True) or {}
-    try:
-        cli = o.get("customer") or {}
-        dire = o.get("shipping_address") or o.get("billing_address") or {}
-        nombre = (" ".join(x for x in [cli.get("first_name"), cli.get("last_name")] if x)
-                  or dire.get("name") or "").strip()
-        prods = ", ".join("%s x%s" % ((li.get("title") or "")[:40], li.get("quantity") or 1)
-                          for li in (o.get("line_items") or [])[:4])
-        ev = {"tienda": str(tienda)[:40], "nro": str(o.get("name") or o.get("order_number") or ""),
-              "oid": str(o.get("id") or ""), "nombre": nombre[:60],
-              "total": _av_pesos(o.get("current_total_price") or o.get("total_price")),
-              "prods": prods[:200], "ts": int(_time.time())}
-        with _AV_LOCK:
-            d = _av_leer()
-            if ev["oid"] and any(e.get("oid") == ev["oid"] and e.get("tienda") == ev["tienda"]
-                                 for e in d["ev"][-100:]):
-                return jsonify({"ok": True, "dup": True})     # Shopify reintenta: no avisar 2 veces
-            d["ult"] = int(d.get("ult") or 0) + 1
-            ev["id"] = d["ult"]
-            d["ev"] = (d.get("ev") or [])[-299:] + [ev]
-            _AV_ARCH.write_text(_json.dumps(d, ensure_ascii=False), encoding="utf-8")
-    except Exception as ex:
-        return jsonify({"ok": False, "error": "%s: %s" % (type(ex).__name__, ex)}), 200
-    return jsonify({"ok": True, "id": ev["id"]})
-
-
-@app.route("/aviso-venta/<clave>/nuevas", methods=["GET"])
-@limiter.exempt
-def aviso_venta_nuevas(clave):
-    if not _av_ok(clave):
-        return Response("no existe", status=404, mimetype="text/plain")
-    try:
-        desde = int(request.args.get("desde") or 0)
-    except Exception:
-        desde = 0
-    d = _av_leer()
-    ev = [e for e in (d.get("ev") or []) if int(e.get("id") or 0) > desde]
-    return jsonify({"ok": True, "ult": int(d.get("ult") or 0), "ev": ev[-20:]})
-
 
 
 if __name__ == "__main__":
