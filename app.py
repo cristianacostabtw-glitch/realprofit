@@ -19030,6 +19030,12 @@ def _mem_soltar(forzar=False) -> None:
         _MEM_TRIM["libc"] = False if _MEM_TRIM["libc"] is None else _MEM_TRIM["libc"]
 
 
+try:                                   # 29-12-2026: 2 arenas de malloc en vez de 8 por CPU. Con 8 hilos por
+    import ctypes as _ctm              # worker cada arena se queda con su pico de memoria y no lo devuelve.
+    _ctm.CDLL("libc.so.6").mallopt(-8, 2)      # M_ARENA_MAX
+except Exception:
+    pass
+
 _SEGE_AUTO = {"t": 0.0}
 
 
@@ -28937,6 +28943,11 @@ def _pf_dia_incompleto(email, blob, dia) -> bool:
     return False
 
 
+# 29-12-2026: un mes leia pf_dias.json ENTERO una vez por dia (29 veces). _pf_canales_periodo lo lee
+# una sola y lo deja aca (por hilo) mientras suma; al terminar se suelta.
+_PF_DIAS_TL = threading.local()
+
+
 def _pf_canales_dia(email, dia):
     """Un DIA suelto, cacheado en disco si ya cerro. Un dia pasado casi no cambia, asi que se
     calcula una vez y despues sale de disco (salvo los ultimos dias, ver _PF_DIA_FRESCO_*)."""
@@ -28944,7 +28955,7 @@ def _pf_canales_dia(email, dia):
     ck = _pf_dia_clave(email, dia)
     g = None
     if cerrado:
-        g = _pf_dias_cache().get(ck)
+        g = (getattr(_PF_DIAS_TL, "d", None) or _pf_dias_cache()).get(ck)
         if g:
             ts = float(g.get("ts") or 0)
             ahora = _time.time()
@@ -29042,6 +29053,7 @@ def _pf_canales_periodo(email, desde, hasta):
     inc_alguno = False        # algun dia se leyo con un canal caido (ver _pf_canales_dia)
     om_si = ow_si = 0.0       # fulfillment de los dias sin IVA (tampoco esta en la lista SUM)
     nw_si = 0                 # pedidos de la tienda de esos dias (costo de la tienda en el break even)
+    _PF_DIAS_TL.d = _pf_dias_cache()
     while f <= d2:
         try:
             b, s1, t1 = _pf_canales_dia(email, f.isoformat())
@@ -29060,6 +29072,7 @@ def _pf_canales_periodo(email, desde, hasta):
         except Exception:
             pass
         f += _dt.timedelta(days=1)
+    _PF_DIAS_TL.d = None
     if blob and isinstance(blob.get("raw"), dict):
         blob["raw"]["meli_ok"] = ml_ok_todos
         if inc_alguno:
@@ -35921,6 +35934,30 @@ def _wa_chats_all():
 _WA_SAVE_LOCK = threading.Lock()   # un guardado por vez DENTRO del proceso
 
 
+def _wa_chats_solo(email, wids):
+    """{email: {wid: chat}} con SOLO los chats pedidos, listo para modificar y pasar a _wa_save_chats
+    (la fusion no toca los que no vienen). 29-12-2026 (OOM, 16 caidas en una mañana): cada mensaje
+    que entraba cargaba los 12 mil chats con _wa_chats_all() y los tenia en memoria mientras el bot
+    pensaba; con 8 mensajes juntos eran 8 copias enteras y Render mataba el server (2 GB).
+    Se lee con los dos candados de guardado (proceso + archivo): una sola copia entera a la vez.
+    Un chat que no existe no viene (como .get). Si no se puede leer el principal usa el .bak, igual
+    que _wa_chats_all()."""
+    wids = [str(w) for w in (wids or []) if w]
+    with _WA_SAVE_LOCK:
+        with _sege_flock(str(WA_CHATS) + ".lock"):
+            d = _wa_leer_principal()
+            if d is None:
+                try:
+                    d = _json.loads(WA_CHATS.with_suffix(".bak").read_text(encoding="utf-8"))
+                except Exception:
+                    d = {}
+            convs = (d or {}).get(email) or {}
+            out = {email: {w: convs[w] for w in wids if w in convs}}
+            d = convs = None
+            _mem_soltar()
+    return _wa_foto_marcar(out)
+
+
 def _wa_msg_clave(m):
     """Identidad de un mensaje para poder unirlos sin perder ni duplicar. Verificado contra los
     datos vivos el 16/09/2026: los 236 mensajes traian 'id' y NINGUNO estaba repetido. El
@@ -36857,7 +36894,7 @@ def _wa_bot_run(email, conf, wid, chats, canal="api"):
     _dup = False
     try:
         _ts_in = last_in.get("ts") or ""
-        _m2 = ((_wa_chats_all().get(email) or {}).get(wid) or {}).get("messages") or []
+        _m2 = ((_wa_chats_solo(email, [wid]).get(email) or {}).get(wid) or {}).get("messages") or []
         for _x in reversed(_m2):
             _t = _x.get("ts") or ""
             if _t <= _ts_in:
@@ -37372,7 +37409,7 @@ def wa_pedido_extraer():
     wid = (request.form.get("wa_id") or "").strip()
     if not wid:
         return jsonify({"ok": False, "msg": "falta el chat"})
-    conv = ((_wa_chats_all().get(email) or {}).get(wid) or {})
+    conv = ((_wa_chats_solo(email, [wid]).get(email) or {}).get(wid) or {})
     msgs = conv.get("messages") or []
     if not msgs:
         return jsonify({"ok": False, "msg": "el chat está vacío"})
@@ -37516,7 +37553,7 @@ def wa_pedido_crear():
     o = j.get("order") or {}
     num = str(o.get("order_number") or o.get("name") or "").replace("#", "")
     wid = (f.get("wa_id") or "").strip()
-    chats = _wa_chats_all()
+    chats = _wa_chats_solo(email, [wid])
     conv = (chats.get(email) or {}).get(wid)
     if conv is not None:
         conv["pedido_shopify"] = num          # queda anotado -> no se carga dos veces
@@ -38967,7 +39004,7 @@ def _wa_send_tpl(email, conf, wid, tpl_name, params, log_text):
     mid = (j.get("messages") or [{}])[0].get("id", "")
     try:
         with _WA_LOG_LOCK:                       # write serializada → seguro con envíos concurrentes
-            chats = _wa_chats_all()
+            chats = _wa_chats_solo(email, [wid])
             conv = chats.setdefault(email, {}).setdefault(wid, {"name": wid, "messages": []})
             conv["messages"].append({"dir": "out", "text": log_text, "ts": _wa_now(),
                                      "type": "template", "id": mid, "status": "sent"})
@@ -40004,7 +40041,17 @@ def wa_webhook():
                 for s in _sts:
                     _wa_st_encolar(em, s.get("id"), s.get("status"))
         # 2) MENSAJES ENTRANTES: igual que siempre. wa_chats se lee SOLO si llegó un mensaje.
-        chats = _wa_chats_all() if hay_msgs else {}
+        chats = {}
+        if hay_msgs:                          # SOLO los chats de estos mensajes (ver _wa_chats_solo)
+            _quien = {}
+            for entry in (data.get("entry") or []):
+                for ch in (entry.get("changes") or []):
+                    val = ch.get("value") or {}
+                    em = _wa_email_by_phone_id(str((val.get("metadata") or {}).get("phone_number_id") or ""))
+                    if em:
+                        _quien.setdefault(em, set()).update(m.get("from") for m in (val.get("messages") or []))
+            for em, _ws in _quien.items():
+                chats.update(_wa_chats_solo(em, _ws))
         changed = False; fwd = set(); bot_jobs = {}
         for entry in data.get("entry", []):
             for ch in entry.get("changes", []):
@@ -40859,7 +40906,7 @@ def wa_web_hook():
     cf = _wa_conf(email)
     if not cf:
         return jsonify({"ok": False, "msg": "cuenta sin WhatsApp"})
-    chats = _wa_chats_all()
+    chats = _wa_chats_solo(email, [tel])
     conv = chats.setdefault(email, {}).setdefault(tel, {"name": d.get("name") or tel, "messages": []})
     if d.get("name"):
         conv["name"] = d["name"]
@@ -41051,7 +41098,7 @@ def wa_enviar():
     if r.status_code >= 400:
         return jsonify({"ok": False, "msg": (j.get("error") or {}).get("message", "error %s" % r.status_code)})
     mid = (j.get("messages") or [{}])[0].get("id", "")
-    chats = _wa_chats_all(); conv = chats.setdefault(email, {}).setdefault(wid, {"name": wid, "messages": []})
+    chats = _wa_chats_solo(email, [wid]); conv = chats.setdefault(email, {}).setdefault(wid, {"name": wid, "messages": []})
     conv["messages"].append({"dir": "out", "text": text, "ts": _wa_now(), "type": "text", "id": mid, "status": "sent"})
     conv["updated"] = _wa_now(); _wa_save_chats(chats)
     return jsonify({"ok": True})
@@ -41131,7 +41178,7 @@ def wa_enviar_media():
     if sr.status_code >= 400:
         return jsonify({"ok": False, "msg": (sj.get("error") or {}).get("message", "no se pudo enviar")})
     smid = (sj.get("messages") or [{}])[0].get("id", "")
-    chats = _wa_chats_all(); conv = chats.setdefault(email, {}).setdefault(wid, {"name": wid, "messages": []})
+    chats = _wa_chats_solo(email, [wid]); conv = chats.setdefault(email, {}).setdefault(wid, {"name": wid, "messages": []})
     conv["messages"].append({"dir": "out", "text": cap, "ts": _wa_now(), "type": typ,
                              "media_id": media_id, "mime": mime, "filename": f.filename,
                              "id": smid, "status": "sent"})
@@ -41348,7 +41395,7 @@ def wa_chat_nuevo():
     nombre, pedido, donde = "", "", ""
     ult = _norm_tel(wid)                        # últimos 10 dígitos, que es como se comparan
     try:                                        # ¿ya tiene chat abierto? ahí puede estar el nombre
-        conv = (_wa_chats_all().get(email) or {}).get(wid) or {}
+        conv = (_wa_chats_solo(email, [wid]).get(email) or {}).get(wid) or {}
         if conv.get("name") and conv["name"] != wid:
             nombre, donde = conv["name"], "un chat que ya existe"
     except Exception:
@@ -41365,7 +41412,7 @@ def wa_chat_nuevo():
             pass
     return jsonify({"ok": True, "wa_id": wid, "nombre": nombre, "pedido": pedido,
                     "encontrado_en": donde,
-                    "ya_tiene_chat": bool((_wa_chats_all().get(email) or {}).get(wid))})
+                    "ya_tiene_chat": bool((_wa_chats_solo(email, [wid]).get(email) or {}).get(wid))})
 
 
 RESENAS_LOG = DATA_DIR / "resenas_enviadas.json"   # a quien ya se le mando, para NO repetir
@@ -41575,7 +41622,7 @@ def wa_plantilla_enviar():
     if r.status_code >= 400:
         return jsonify({"ok": False, "msg": (j.get("error") or {}).get("message", "error")})
     mid = (j.get("messages") or [{}])[0].get("id", "")
-    chats = _wa_chats_all(); conv = chats.setdefault(email, {}).setdefault(wid, {"name": wid, "messages": []})
+    chats = _wa_chats_solo(email, [wid]); conv = chats.setdefault(email, {}).setdefault(wid, {"name": wid, "messages": []})
     conv["messages"].append({"dir": "out", "text": "[plantilla: %s]" % name, "ts": _wa_now(), "type": "template", "id": mid, "status": "sent"})
     conv["updated"] = _wa_now(); _wa_save_chats(chats)
     return jsonify({"ok": True})
