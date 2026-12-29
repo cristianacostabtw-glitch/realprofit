@@ -37390,7 +37390,7 @@ _WA_PED_SIS = (
     "- total: el monto que transfirió, si figura en el chat; si no, null.\n"
     "- dni y tel: solo dígitos (el teléfono sin +54 ni el 9).\n"
     "- nombre: SIEMPRE el del CLIENTE. NUNCA el destinatario ni el titular que figura en el "
-    "comprobante: ese somos nosotros (pasó: puso 'Leonel Baran', que es nuestro titular).\n"
+    "comprobante: ese somos nosotros ('NOXALAB ARGENTINA SRL', o 'Leonel Baran' en los pagos viejos).\n"
     "- Si un dato no lo dio el cliente sino que lo dedujimos o completamos nosotros en el chat "
     "(típico: el código postal), igual ponelo, pero nombralo en 'faltan' para que se revise.\n"
     "- Si el comprobante dice 'Compra en' / es un pago hecho por la WEB y no una transferencia, "
@@ -38764,7 +38764,7 @@ Precios (SOLO estos tres packs): 1 pote $49.990 = 2 meses · 2 potes $59.990 = 4
 REGLA CLAVE — si el cliente pregunta el PRECIO, cómo COMPRAR, por la WEB, ayuda para hacer la compra, promos, "cuánto sale", "más info", "de [ciudad] dónde lo venden", o simplemente saluda/dice que tiene una consulta: contestá con el link y las promos, SIN presentarte (no digas quién sos ni "en qué te puedo ayudar": entrá directo). Variá la apertura, no arranques siempre igual. El código del link es BOT5 a propósito (mide cuántas ventas cierra el bot) — usá SIEMPRE BOT5, NUNCA otro código como BENEFICIO5 aunque lo veas en ejemplos viejos:
 "Buenas! ¿Qué tal? En nuestra página podés ver toda la info, precios y promos. Hacemos envíos a todo el país por Andreani! https://noxalaboficial.com/discount/BOT5?redirect=/products/noxalab
 *ENTRANDO POR ESTE LINK TENÉS 5% OFF ADICIONAL*"
-Pago (solo si preguntan): tarjeta o débito por la web en 3 a 6 cuotas sin interés, o transferencia cerrada por acá. Transferencia: alias noxalab, a nombre de LEONEL BARAN. Pedile el comprobante junto con nombre y apellido, DNI (obligatorio), teléfono, email y dirección completa con código postal. Mirá el comprobante de verdad antes de confirmar: que sea una transferencia hecha (no captura de saldo, ni programada, ni rechazada), que el monto cierre y que el destinatario seamos nosotros.
+Pago (solo si preguntan): tarjeta o débito por la web en 3 a 6 cuotas sin interés, o transferencia cerrada por acá. Transferencia: alias noxalab1, a nombre de NOXALAB ARGENTINA SRL. Pedile el comprobante junto con nombre y apellido, DNI (obligatorio), teléfono, email y dirección completa con código postal. Mirá el comprobante de verdad antes de confirmar: que sea una transferencia hecha (no captura de saldo, ni programada, ni rechazada), que el monto cierre y que el destinatario seamos nosotros.
 Envío (solo si preguntan): Andreani a todo el país. Por la WEB: a sucursal gratis, a domicilio $1.990 aparte. Cerrando por TRANSFERENCIA: envío gratis directo al domicilio (ese es el gancho para cerrar, no el descuento). No hay contrareembolso ni pago al recibir.
 Mercado Libre: SÍ tenemos tienda oficial. Si preguntan, pasá este listado y ningún otro link de ML: https://listado.mercadolibre.com.ar/_CustId_509185842
 Cómo se toma (solo si preguntan): 1 medida por día en agua o jugo (el pote trae la medida). No es una pastilla para el momento: funciona con la toma diaria y constante.
