@@ -23890,6 +23890,22 @@ _ADS_CUENTAS["cp24"] = dict(_ADS_CUENTAS["cp23"], nombre="CEPE (ebooks)", no_par
 _ADS_CUENTAS["cp25"] = dict(_ADS_CUENTAS["cp6"], nombre="LEO 1", ad_account="1492339585633797", portfolio="agustina")
 _ADS_CUENTAS["cp26"] = dict(_ADS_CUENTAS["cp6"], nombre="OXIDO", ad_account="1893278635187237", portfolio="L&B.store")
 _ADS_CUENTAS["cp27"] = dict(_ADS_CUENTAS["cp6"], nombre="COMBO", ad_account="2214512799434648", portfolio="L&B.store")
+# 28-12-2026 (Cristian, "nuevos accesos"): CRIS ROMPE ANOS (portfolio agustina 544618686291955), factura en ARS, con el
+# pixel LIMPIEZA ANASHEI MUJERES = NoxaLab para mujeres. Titulo y copy: los de sus avisos de Mujeres en CP PESOS.
+_ADS_CUENTAS["cp28"] = dict(
+    _ADS_CUENTAS["cp6"], nombre="CRIS ROMPE ANOS", ad_account="1506053108322580", portfolio="agustina",
+    pixel="1331735892476713", landing="https://noxalabmujeres.myshopify.com/products/noxalab",
+    titulo="+10.000 Mujeres Usan NoxaLab 💗", subtitulo="Últimas unidades",
+    copy=("⚡ ¿Sentís que las ganas ya no son las de antes?\n\n"
+          "Si venís buscando:\n\n"
+          "🔥 Recuperar el deseo y llegar a la noche con ganas\n"
+          "💗 Volver a sentir todo, como antes\n"
+          "❤️ Apoyar una mejor circulación y vitalidad femenina\n\n"
+          "...no sos la única.\n\n"
+          "Miles de mujeres ya están sumando NoxaLab a su rutina diaria.\n"
+          "Solo 1 scoop al día, disuelto en agua.\n"
+          "Fórmula en polvo con 7 activos y NAD+ liposomal.\n\n"
+          "👇 Tocá \"Comprar Ahora\" y descubrí por qué."))
 
 # 22-12-2026 (Cristian): en Subir ADS NO van las cuentas restringidas/baneadas. Usables: CEPE (CP1), CP PESOS y CP N (CP2),
 # Brrr y ANUEL BRR (CP Peton). "sin_subir" solo las saca del selector: su gasto viejo sigue sumando en el Dashboard.
