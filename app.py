@@ -314,17 +314,19 @@ def _shop_necesita_refresh(v, ahora) -> bool:
             and float(v.get("refresh_retry_at") or 0) < ahora)
 
 
-def _shop_refrescar(d: dict) -> dict:
+def _shop_refrescar(d: dict, archivo=None, leer=None) -> dict:
     # 03-12: Shopify ya no acepta tokens sin vencimiento en apps nuevas (403 "Non-expiring access
     # tokens are no longer accepted"). Se piden con expiring=1 y acá se renuevan.
     ahora = _time.time()
     if not any(_shop_necesita_refresh(v, ahora) for v in d.values()):
         return d
     import fcntl
-    with open(str(SHOPIFY_TOKENS) + ".lock", "w") as lf:
+    archivo = archivo or SHOPIFY_TOKENS
+    leer = leer or _shop_tokens_raw
+    with open(str(archivo) + ".lock", "w") as lf:
         fcntl.flock(lf.fileno(), fcntl.LOCK_EX)          # 1 sola renovación a la vez (2 workers)
         try:
-            d = _shop_tokens_raw()                       # otro worker pudo renovar mientras esperábamos
+            d = leer()                       # otro worker pudo renovar mientras esperábamos
             cfg = _shop_cfg()
             cambio = False
             for k, v in list(d.items()):
@@ -359,10 +361,107 @@ def _shop_refrescar(d: dict) -> dict:
                 d[k] = v
                 cambio = True
             if cambio:
-                SHOPIFY_TOKENS.write_text(_json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+                archivo.write_text(_json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
         finally:
             fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
     return d
+
+
+# ---- TIENDAS SHOPIFY EXTRA (30-12-2026, Cristian: "un cupo a una tienda mas, no desconectes") ----
+# La principal sigue en shopify_tokens.json, intacta. Las extra viven en OTRO archivo porque muchos
+# lugares recorren shopify_tokens.json tomando cada clave como el mail de una cuenta.
+# {"email#dominio": {email, shop, access_token, desde, ...}}
+SHOPIFY_EXTRA = DATA_DIR / "shopify_extra.json"
+SHOPIFY_EXTRA_MAX = 1          # cupos ademas de la tienda principal
+
+
+def _shop_extra_raw() -> dict:
+    try:
+        d = _json.loads(SHOPIFY_EXTRA.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _shop_extra(email, renovar=True) -> list:
+    """Tiendas Shopify agregadas de esta cuenta, en el orden en que se conectaron."""
+    d = _shop_extra_raw()
+    if not email or not d:
+        return []
+    if renovar:
+        try:
+            d = _shop_refrescar(d, SHOPIFY_EXTRA, _shop_extra_raw)
+        except Exception:
+            pass
+    return [v for v in d.values() if isinstance(v, dict) and v.get("email") == email
+            and v.get("shop") and v.get("access_token")]
+
+
+def _shop_extra_editar(clave, data) -> None:
+    """Guarda (data) o borra (None) una tienda extra, con el mismo lock que la renovacion."""
+    import fcntl
+    with open(str(SHOPIFY_EXTRA) + ".lock", "w") as lf:
+        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+        try:
+            d = _shop_extra_raw()
+            if data is None:
+                d.pop(clave, None)
+            else:
+                d[clave] = data
+            tmp = SHOPIFY_EXTRA.with_suffix(".%d.tmp" % _os.getpid())
+            tmp.write_text(_json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+            _os.replace(str(tmp), str(SHOPIFY_EXTRA))
+        finally:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+
+
+def _shop_extra_primer_pedido(shop, token) -> str:
+    """Dia del primer pedido de la tienda: desde ahi se recalculan los dias ya cerrados."""
+    try:
+        r = requests.get("https://%s/admin/api/2026-07/orders.json" % shop,
+                         headers={"X-Shopify-Access-Token": token},
+                         params={"status": "any", "limit": 1, "order": "created_at asc",
+                                 "fields": "id,created_at"}, timeout=20)
+        o = (r.json().get("orders") or []) if r.status_code == 200 else []
+        if o:
+            return _dia_ar(o[0].get("created_at")) or _hoy()
+    except Exception:
+        pass
+    return _hoy()
+
+
+def _shop_extra_orders(email, desde, hasta) -> list:
+    """Pedidos de las tiendas extra. Las tiendas numeran igual (#1001...), asi que el numero sale
+    como 1001-2: no se cruza con el pedido del mismo numero de la principal. Si una falla se marca
+    el canal (el dia no se graba como completo) y NO se pierde lo de la principal."""
+    out = []
+    for i, tk in enumerate(_shop_extra(email), 2):
+        d0 = str(tk.get("desde") or "")[:10]
+        if d0 and str(hasta)[:10] < d0:
+            continue
+        try:
+            os_ = _shopify_orders(tk["shop"], tk["access_token"], desde, hasta)
+        except Exception:
+            _canal_fallo("shopify2")
+            continue
+        for o in os_:
+            n = str(o.get("order_number") or o.get("name") or "").replace("#", "").strip()
+            o["order_number"] = "%s-%d" % (n, i)
+            o["name"] = "#" + o["order_number"]
+            out.append(o)
+    return out
+
+
+def _shop_de_num(email, num):
+    """(token de la tienda, numero real) para un numero del dashboard: '1001' o '1001-2'."""
+    num = str(num or "").strip().replace("#", "")
+    a, sep, b = num.rpartition("-")
+    if sep and a.isdigit() and b.isdigit():
+        ex = _shop_extra(email)
+        if 0 <= int(b) - 2 < len(ex):
+            return ex[int(b) - 2], a
+        return None, a
+    return _shop_tokens().get(email), num
 
 
 def _shop_save_token(key, data) -> None:
@@ -2569,7 +2668,7 @@ _SOLO_DASH = r"""
   PLAT.forEach(function(p){
    var right, on=(p.key==='mp'&&mpOn)||(p.key==='shopify'&&shopOn)||(p.key==='meta'&&metaOn)||(p.key==='envialo'&&window._rpEnv)||(p.key==='tn'&&window._rpTn)||(p.key==='meli'&&window._rpMeli)||(p.key==='tiktok'&&window._rpTk)||(p.key==='gads'&&window._rpGa)||(p.key==='redchat'&&window._rpRc);
    if(p.soon){ right='<span style="display:inline-flex;align-items:center;gap:6px;background:#241a10;border:1px solid #4a3a1a;color:#ffb35a;border-radius:20px;padding:7px 14px;font-size:12.5px;font-weight:700">&#128336; Proximamente</span>'; }
-   else if(on){ var du=(p.key==='redchat')?'/desconectar-redchat':(p.key==='shopify')?'/desconectar-shopify':(p.key==='meta')?'/desconectar-meta':(p.key==='envialo')?'/desconectar-envialo':(p.key==='tn')?'/desconectar-tiendanube':(p.key==='meli')?'/desconectar-meli':(p.key==='tiktok')?'/desconectar-tiktok':(p.key==='gads')?'/desconectar-gads':'/desconectar-mp'; var cambiar=(p.key==='mp')?'<a href="#" onclick="rpMpSwitchOpen();return false;" style="'+ds+'">&#128260; Cambiar cuenta</a>':''; if(p.key==='gads'){ cambiar='<a href="#" onclick="rpGaToggle();return false;" style="'+ds+'">'+(window._rpGaOpen?'Cerrar':'Ver script')+'</a>'; } if(p.key==='meli'){ cambiar='<a href="/meli?clonar=1" onclick="window.location.assign(\'/meli?clonar=1\');return false;" style="'+ds+'">+ Agregar otra cuenta</a>'; } var etiqCon=(p.key==='redchat'&&window._rpRcInfo&&window._rpRcInfo.cuenta)?('Conectado &middot; '+esc(window._rpRcInfo.cuenta)):(p.key==='gads'&&window._rpGaInfo&&window._rpGaInfo.cuenta&&window._rpGaInfo.cuenta.nombre)?('Conectado &middot; '+esc(window._rpGaInfo.cuenta.nombre)):(p.key==='meli'&&window._rpMeliNick)?('Conectado &middot; '+esc(window._rpMeliNick)):(p.key==='mp'&&window._rpMpNick)?('Conectado &middot; '+esc(window._rpMpNick)):'Conectado'; right=chip(etiqCon,'#34d399','#0e2a1c','#17492f')+cambiar+'<a href="'+du+'" onclick="window.location.assign(\''+du+'\');return false;" style="'+ds+'">Desconectar</a>'; }
+   else if(on){ var du=(p.key==='redchat')?'/desconectar-redchat':(p.key==='shopify')?'/desconectar-shopify':(p.key==='meta')?'/desconectar-meta':(p.key==='envialo')?'/desconectar-envialo':(p.key==='tn')?'/desconectar-tiendanube':(p.key==='meli')?'/desconectar-meli':(p.key==='tiktok')?'/desconectar-tiktok':(p.key==='gads')?'/desconectar-gads':'/desconectar-mp'; var cambiar=(p.key==='mp')?'<a href="#" onclick="rpMpSwitchOpen();return false;" style="'+ds+'">&#128260; Cambiar cuenta</a>':''; if(p.key==='gads'){ cambiar='<a href="#" onclick="rpGaToggle();return false;" style="'+ds+'">'+(window._rpGaOpen?'Cerrar':'Ver script')+'</a>'; } if(p.key==='shopify' && window._rpShopInfo && (window._rpShopInfo.extras||[]).length<(window._rpShopInfo.cupos||0)){ cambiar='<a href="#" onclick="rpShopToggle();return false;" style="'+ds+'">'+(window._rpShopOpen?'Cerrar':'+ Agregar otra tienda')+'</a>'; } if(p.key==='meli'){ cambiar='<a href="/meli?clonar=1" onclick="window.location.assign(\'/meli?clonar=1\');return false;" style="'+ds+'">+ Agregar otra cuenta</a>'; } var etiqCon=(p.key==='redchat'&&window._rpRcInfo&&window._rpRcInfo.cuenta)?('Conectado &middot; '+esc(window._rpRcInfo.cuenta)):(p.key==='gads'&&window._rpGaInfo&&window._rpGaInfo.cuenta&&window._rpGaInfo.cuenta.nombre)?('Conectado &middot; '+esc(window._rpGaInfo.cuenta.nombre)):(p.key==='meli'&&window._rpMeliNick)?('Conectado &middot; '+esc(window._rpMeliNick)):(p.key==='mp'&&window._rpMpNick)?('Conectado &middot; '+esc(window._rpMpNick)):'Conectado'; right=chip(etiqCon,'#34d399','#0e2a1c','#17492f')+cambiar+'<a href="'+du+'" onclick="window.location.assign(\''+du+'\');return false;" style="'+ds+'">Desconectar</a>'; }
    else { var b;
     if(p.key==='mp'){ b='<a href="/conectar-mp" onclick="window.location.assign(\'/conectar-mp\');return false;" style="'+bs+'">&#9889; Conectar</a>'; }
     else if(p.key==='meli'){ b='<a href="/conectar-meli" onclick="window.location.assign(\'/conectar-meli\');return false;" style="'+bs+'">&#9889; Conectar</a>'; }
@@ -2592,6 +2691,7 @@ _SOLO_DASH = r"""
      +'<div style="display:flex;align-items:center;gap:11px;flex:none">'+right+'</div></div>';
    var panel='';
    if(p.key==='shopify' && window._rpShopOpen && !shopOn) panel=rpShopPanel();
+   else if(p.key==='shopify' && shopOn) panel=rpShopExtraPanel();
    else if(p.key==='meta' && metaOn) panel=rpMetaPanel();
    else if(p.key==='meta' && !metaOn && window._rpMetaTokOpen) panel=rpMetaTokenPanel();
    else if(p.key==='envialo' && window._rpEnvOpen && !window._rpEnv) panel=rpEnvPanel();
@@ -2732,7 +2832,7 @@ _SOLO_DASH = r"""
  window.rpTkSave=function(cid){ if(!cid)return; fetch('/tiktok/cuenta',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cuenta:cid})}).then(function(r){return r.json();}).then(function(){ if(window._rpTkCuentas)window._rpTkCuentas.elegida=cid; rpTkRender((window._rpTkCuentas||{}).cuentas||[],cid); }).catch(function(){}); };
  function load(){ cards(!!window._rpMp,!!window._rpShop,!!window._rpMeta);
   fetch('/mp/estado').then(function(r){return r.json();}).then(function(j){ window._rpMp=!!(j&&j.conectado); window._rpMpNick=(j&&j.cuenta)||''; cards(!!window._rpMp,!!window._rpShop,!!window._rpMeta); }).catch(function(){});
-  fetch('/shopify/estado').then(function(r){return r.json();}).then(function(j){ window._rpShop=!!(j&&j.conectado); cards(!!window._rpMp,!!window._rpShop,!!window._rpMeta); }).catch(function(){});
+  fetch('/shopify/estado').then(function(r){return r.json();}).then(function(j){ window._rpShop=!!(j&&j.conectado); window._rpShopInfo=j||null; cards(!!window._rpMp,!!window._rpShop,!!window._rpMeta); }).catch(function(){});
   fetch('/meta/estado').then(function(r){return r.json();}).then(function(j){ window._rpMeta=!!(j&&j.conectado); cards(!!window._rpMp,!!window._rpShop,!!window._rpMeta); }).catch(function(){});
   fetch('/envialo/estado').then(function(r){return r.json();}).then(function(j){ window._rpEnv=!!(j&&j.conectado); cards(!!window._rpMp,!!window._rpShop,!!window._rpMeta); }).catch(function(){});
   fetch('/meli/estado').then(function(r){return r.json();}).then(function(j){ window._rpMeli=!!(j&&j.conectado); window._rpMeliNick=(j&&j.nickname)||''; cards(!!window._rpMp,!!window._rpShop,!!window._rpMeta); }).catch(function(){});
@@ -2790,6 +2890,15 @@ _SOLO_DASH = r"""
               else rpGaMsg(esc((j&&j.error)||'Todavía no llegó nada. Ejecutá el script una vez en Google Ads (botón Ejecutar) y volvé a verificar.'),false); } })
   .catch(function(err){ if(aviso) rpGaMsg('No se pudo consultar el estado: '+esc(String(err&&err.message||err)),false); }); };
  window.rpGaVerificar=function(){ rpGaMsg('Buscando...',true); rpGaEstado(true); };
+ function rpShopExtraPanel(){ var inf=window._rpShopInfo||{}, ex=inf.extras||[], h='';
+  if(ex.length){ var fila=function(dom,et,btn){ return '<div style="display:flex;align-items:center;gap:10px;padding:8px 0"><span style="width:7px;height:7px;border-radius:50%;background:#34d399;flex:none"></span><span style="flex:1;min-width:0;color:#e2e8f0;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis">'+esc(dom)+' <span style="color:#94a3b8;font-weight:500;font-size:11.5px">'+et+'</span></span>'+btn+'</div>'; };
+   h+='<div style="border-top:1px solid #1e2b3d;padding:8px 17px 10px;background:#0c1521">'+fila(inf.shop,'principal','');
+   ex.forEach(function(x){ h+=fila(x.shop,'suma al Dashboard','<button data-shop="'+esc(x.shop)+'" onclick="rpShopQuitarExtra(this)" style="background:#111c2b;border:1px solid #1e2b3d;color:#cbd5e1;border-radius:8px;padding:6px 12px;font-weight:600;font-size:12px;cursor:pointer">Quitar</button>'); });
+   h+='</div>'; }
+  if(window._rpShopOpen && ex.length<(inf.cupos||0)) h+=rpShopPanel();
+  return h; }
+ window.rpShopQuitarExtra=function(b){ if(b.getAttribute('data-ok')!=='1'){ b.setAttribute('data-ok','1'); b.textContent='¿Seguro? Quitar'; return; }
+  b.disabled=true; fetch('/shopify/quitar-extra',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({shop:b.getAttribute('data-shop')})}).then(function(r){return r.json();}).then(function(j){ if(j&&j.ok) load(); else { b.disabled=false; b.textContent='No se pudo'; } }).catch(function(){ b.disabled=false; b.textContent='No se pudo'; }); };
  function rpShopPanel(){ var CB='https://www.realprofitapp.com/shopify/callback'; return ''
   +'<div style="border-top:1px solid #1e2b3d;padding:16px 17px 18px;background:#0c1521">'
   +'<div style="font-weight:700;color:#e2e8f0;font-size:13px">1) Dominio de tu tienda</div>'
@@ -2904,7 +3013,7 @@ _SOLO_DASH = r"""
   if(!d){ show('Poné el dominio de tu tienda (paso 1).',false); return; }
   if(!cid||!sec){ show('Pegá el Client ID y el Client Secret (paso 3).',false); return; }
   go.disabled=true; go.textContent='Conectando...';
-  fetch('/shopify/byoa-start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({shop:d,client_id:cid,client_secret:sec})})
+  fetch('/shopify/byoa-start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({shop:d,client_id:cid,client_secret:sec,extra:!!window._rpShop})})
    .then(function(r){return r.json();})
    .then(function(j){ if(j&&j.ok&&j.url){ show('Redirigiendo a Shopify...',true); window.location.assign(j.url); } else { go.disabled=false; go.textContent='Conectar'; show((j&&j.error)||'No se pudo iniciar la conexión.',false); } })
    .catch(function(){ go.disabled=false; go.textContent='Conectar'; show('Error de conexión. Probá de nuevo.',false); }); };
@@ -10153,7 +10262,8 @@ def pf_ventas():
     tk = _shop_tokens().get(email)
     if tk and tk.get("access_token"):
         try:
-            orders = _shopify_orders(tk.get("shop"), tk.get("access_token"), desde, hasta)
+            orders = (_shopify_orders(tk.get("shop"), tk.get("access_token"), desde, hasta)
+                      + _shop_extra_orders(email, desde, hasta))
             orders = [o for o in orders if not o.get("cancelled_at")]
             _bev = _be_ventas_ctx(email, orders, desde, hasta, dias)
             for o in orders:
@@ -10186,20 +10296,23 @@ def pf_orden():
     if not email:
         return jsonify({"ok": False})
     num = (request.args.get("num") or "").strip().replace("#", "")
-    tk = _shop_tokens().get(email)
+    tk, _num_real = _shop_de_num(email, num)
     if not tk or not tk.get("access_token") or not num:
         return jsonify({"ok": False})
     shop, token = tk.get("shop"), tk.get("access_token")
     try:
         r = requests.get("https://%s/admin/api/2026-07/orders.json" % shop,
                          headers={"X-Shopify-Access-Token": token},
-                         params={"name": "#" + num, "status": "any", "limit": 1,
+                         params={"name": "#" + _num_real, "status": "any", "limit": 1,
                                  "fields": "id,order_number,name,created_at,financial_status,total_price,"
                                            "current_total_price,total_discounts,line_items,customer,"
                                            "contact_email,gateway,payment_gateway_names,shipping_lines,shipping_address,"
                                            "checkout_token,checkout_id"}, timeout=25)
         orders = (r.json() or {}).get("orders") or []
         o = orders[0] if orders else None
+        if o and num != _num_real:            # tienda extra: 1001-2 (no se cruza con la principal)
+            o["order_number"] = num
+            o["name"] = "#" + num
     except Exception:
         o = None
     if not o:
@@ -20627,41 +20740,41 @@ def _shop_hist_orders(email, hasta):
     tk = _shop_tokens().get(email)
     if not tk or not tk.get("access_token") or not tk.get("shop"):
         return []
-    shop, token = tk["shop"], tk["access_token"]
     try:
         d0 = (_dt.date.fromisoformat(hasta) - _dt.timedelta(days=180)).isoformat()
     except Exception:
         d0 = hasta
     hist = []
-    url = "https://%s/admin/api/2026-07/orders.json" % shop
-    params = {"status": "any", "financial_status": "paid", "limit": 250,
-              "created_at_min": d0 + "T00:00:00-03:00", "created_at_max": hasta + "T23:59:59-03:00",
-              "fields": "created_at,total_price,customer,contact_email,email,billing_address,shipping_address"}
-    for _ in range(20):
-        try:
-            r = requests.get(url, headers={"X-Shopify-Access-Token": token}, params=params, timeout=30)
-        except Exception:
-            break
-        if r.status_code != 200:
-            break
-        for o in (r.json().get("orders") or []):
-            cu = o.get("customer") or {}
-            ba = _D(o.get("billing_address"))
-            sa = _D(o.get("shipping_address"))
-            hist.append({"fecha": o.get("created_at") or "", "total": float(o.get("total_price") or 0),
-                         "email": o.get("email") or o.get("contact_email") or cu.get("email") or "",
-                         "tel": cu.get("phone") or ba.get("phone") or sa.get("phone") or "",
-                         "nombre": ((cu.get("first_name") or "") + " " + (cu.get("last_name") or "")).strip() or ba.get("name") or sa.get("name") or ""})
-        nxt = None
-        for part in (r.headers.get("Link", "") or "").split(","):
-            if 'rel="next"' in part:
-                m = _re.search(r"<([^>]+)>", part)
-                if m:
-                    nxt = m.group(1)
-        if not nxt:
-            break
-        url = nxt
-        params = {}
+    for shop, token in [(tk["shop"], tk["access_token"])] + [(x["shop"], x["access_token"]) for x in _shop_extra(email)]:
+        url = "https://%s/admin/api/2026-07/orders.json" % shop
+        params = {"status": "any", "financial_status": "paid", "limit": 250,
+                  "created_at_min": d0 + "T00:00:00-03:00", "created_at_max": hasta + "T23:59:59-03:00",
+                  "fields": "created_at,total_price,customer,contact_email,email,billing_address,shipping_address"}
+        for _ in range(20):
+            try:
+                r = requests.get(url, headers={"X-Shopify-Access-Token": token}, params=params, timeout=30)
+            except Exception:
+                break
+            if r.status_code != 200:
+                break
+            for o in (r.json().get("orders") or []):
+                cu = o.get("customer") or {}
+                ba = _D(o.get("billing_address"))
+                sa = _D(o.get("shipping_address"))
+                hist.append({"fecha": o.get("created_at") or "", "total": float(o.get("total_price") or 0),
+                             "email": o.get("email") or o.get("contact_email") or cu.get("email") or "",
+                             "tel": cu.get("phone") or ba.get("phone") or sa.get("phone") or "",
+                             "nombre": ((cu.get("first_name") or "") + " " + (cu.get("last_name") or "")).strip() or ba.get("name") or sa.get("name") or ""})
+            nxt = None
+            for part in (r.headers.get("Link", "") or "").split(","):
+                if 'rel="next"' in part:
+                    m = _re.search(r"<([^>]+)>", part)
+                    if m:
+                        nxt = m.group(1)
+            if not nxt:
+                break
+            url = nxt
+            params = {}
     _SHOP_HIST_CACHE[ck] = (_t.time(), hist)
     return hist
 
@@ -20673,7 +20786,7 @@ def _shopify_resumen(email, desde, hasta):
         return None
     shop = tk.get("shop"); token = tk.get("access_token")
     try:
-        orders = _shopify_orders(shop, token, desde, hasta)
+        orders = _shopify_orders(shop, token, desde, hasta) + _shop_extra_orders(email, desde, hasta)
     except Exception:
         try:
             _SHOP_ESTADO.fallo = "exc"      # timeout / conexion: el dia no se graba (revision 02-11)
@@ -21775,7 +21888,7 @@ def _shopify_ordenes(email, dias=90):
     hasta = _hoy()
     desde = (_dt.date.today() - _dt.timedelta(days=dias)).isoformat()
     try:
-        orders = _shopify_orders(tk.get("shop"), tk.get("access_token"), desde, hasta)
+        orders = _shopify_orders(tk.get("shop"), tk.get("access_token"), desde, hasta) + _shop_extra_orders(email, desde, hasta)
     except Exception:
         return []
     orders = [o for o in orders if not o.get("cancelled_at")]
@@ -29438,6 +29551,11 @@ def _pf_dia_clave(email, dia) -> str:
             ck += "|mlu" + (",".join(_uids) or "0")
         except Exception:
             pass
+    # Tiendas Shopify extra: al conectar o desconectar una, los dias desde su primer pedido se
+    # recalculan. Sin tienda extra la clave es la de siempre.
+    for _x in _shop_extra(email, renovar=False):
+        if str(dia)[:10] >= str(_x.get("desde") or "")[:10]:
+            ck += "|sh2" + str(_x.get("shop") or "")
     return ck
 
 
@@ -31528,47 +31646,48 @@ def pf_productos():
     costos = (_costos().get(email) or {})
     skus_guardados = _skus_map(email)
     productos = list(prod_tn) + list(prod_ml)
-    try:
-        r = requests.get("https://%s/admin/api/2026-07/products.json" % shop,
-                         headers={"X-Shopify-Access-Token": token},
-                         params={"limit": 250, "fields": "id,title,image,variants,status"}, timeout=30)
-        if r.status_code == 200:
-            for p in r.json().get("products", []):
-                v = (p.get("variants") or [{}])[0]
-                pid = p.get("id")
-                guardado = skus_guardados.get(str(pid))
-                if guardado:
-                    cfg = _sku_cfg(guardado)                       # tipo + base que cargó el usuario
-                elif v.get("sku"):
-                    cfg = {"tipo": "fijo", "base": v.get("sku"), "map": {}}   # fallback: el SKU fijo de Shopify
-                else:
-                    cfg = {"tipo": "unitario", "base": "", "map": {}}         # default: por cantidad
-                _fila = {
-                    "id": pid,
-                    "nombre": p.get("title") or "",
-                    "sku_tipo": cfg["tipo"], "sku_base": cfg["base"], "sku_map": cfg.get("map") or {},
-                    "sku_ej": _sku_calc(guardado or cfg, 2),        # ejemplo con 2 unidades para mostrar
-                    "precio": float(v.get("price") or 0),
-                    "img": (p.get("image") or {}).get("src") or "",
-                    "costo": costos.get(str(pid)) or 0,
-                }
-                # PACKS COMO VARIANTES: con 2+ variantes se mandan para el interruptor
-                # "Las variantes son packs". El renglón del producto queda igual (costo por unidad base).
-                _vs = p.get("variants") or []
-                if len(_vs) >= 2:
-                    _pk = _packs_limpios(guardado.get("packs")) if isinstance(guardado, dict) else {}
-                    _fila["packs_on"] = bool(_pk)
-                    _fila["variantes"] = [{
-                        "id": str(_v.get("id") or ""),
-                        "titulo": _v.get("title") or "",
-                        "precio": float(_v.get("price") or 0),
-                        "sku_shopify": _v.get("sku") or "",
-                        "unidades_sugeridas": _pack_unid_sugerida(_v.get("title")),
-                        "unidades_guardadas": _pk.get(str(_v.get("id") or "")),
-                    } for _v in _vs]
-                productos.append(_fila)
-    except Exception:
-        pass
+    for shop_i, token_i in [(shop, token)] + [(x["shop"], x["access_token"]) for x in _shop_extra(email)]:
+        try:
+            r = requests.get("https://%s/admin/api/2026-07/products.json" % shop_i,
+                             headers={"X-Shopify-Access-Token": token_i},
+                             params={"limit": 250, "fields": "id,title,image,variants,status"}, timeout=30)
+            if r.status_code == 200:
+                for p in r.json().get("products", []):
+                    v = (p.get("variants") or [{}])[0]
+                    pid = p.get("id")
+                    guardado = skus_guardados.get(str(pid))
+                    if guardado:
+                        cfg = _sku_cfg(guardado)                       # tipo + base que cargó el usuario
+                    elif v.get("sku"):
+                        cfg = {"tipo": "fijo", "base": v.get("sku"), "map": {}}   # fallback: el SKU fijo de Shopify
+                    else:
+                        cfg = {"tipo": "unitario", "base": "", "map": {}}         # default: por cantidad
+                    _fila = {
+                        "id": pid,
+                        "nombre": (p.get("title") or "") + ("" if shop_i == shop else " (%s)" % shop_i.split(".")[0]),
+                        "sku_tipo": cfg["tipo"], "sku_base": cfg["base"], "sku_map": cfg.get("map") or {},
+                        "sku_ej": _sku_calc(guardado or cfg, 2),        # ejemplo con 2 unidades para mostrar
+                        "precio": float(v.get("price") or 0),
+                        "img": (p.get("image") or {}).get("src") or "",
+                        "costo": costos.get(str(pid)) or 0,
+                    }
+                    # PACKS COMO VARIANTES: con 2+ variantes se mandan para el interruptor
+                    # "Las variantes son packs". El renglón del producto queda igual (costo por unidad base).
+                    _vs = p.get("variants") or []
+                    if len(_vs) >= 2:
+                        _pk = _packs_limpios(guardado.get("packs")) if isinstance(guardado, dict) else {}
+                        _fila["packs_on"] = bool(_pk)
+                        _fila["variantes"] = [{
+                            "id": str(_v.get("id") or ""),
+                            "titulo": _v.get("title") or "",
+                            "precio": float(_v.get("price") or 0),
+                            "sku_shopify": _v.get("sku") or "",
+                            "unidades_sugeridas": _pack_unid_sugerida(_v.get("title")),
+                            "unidades_guardadas": _pk.get(str(_v.get("id") or "")),
+                        } for _v in _vs]
+                    productos.append(_fila)
+        except Exception:
+            pass
     sin = sum(1 for x in productos if not x.get("costo"))
     tienda = "Shopify + Tiendanube" if prod_tn else "Shopify"
     return jsonify({"ok": True, "tienda": tienda, "shop": shop, "productos": productos, "sin_costo": sin})
@@ -31680,7 +31799,8 @@ def pf_ventas_nuevas():
     tk = _shop_tokens().get(email)
     if tk and tk.get("access_token"):
         try:
-            for o in _shopify_orders(tk.get("shop"), tk.get("access_token"), desde, hasta):
+            for o in (_shopify_orders(tk.get("shop"), tk.get("access_token"), desde, hasta)
+                      + _shop_extra_orders(email, desde, hasta)):
                 if o.get("cancelled_at"):
                     continue
                 tot = float(o.get("total_price") or o.get("current_total_price") or 0)
@@ -35776,6 +35896,19 @@ def meli_page():
     return Response(_MELI_PAGE, mimetype="text/html")
 
 
+def _shop_extra_error(email, shop) -> str:
+    """Por que NO se puede sumar esta tienda como extra ('' = se puede)."""
+    ppal = (_shop_tokens_raw().get(email) or {}).get("shop") or ""
+    if not ppal:
+        return "Primero conecta la tienda principal."
+    if shop == ppal:
+        return "Esa tienda ya es la principal de esta cuenta."
+    ex = [x["shop"] for x in _shop_extra(email, renovar=False)]
+    if shop not in ex and len(ex) >= SHOPIFY_EXTRA_MAX:
+        return "Ya usaste el cupo de la tienda extra."
+    return ""
+
+
 @app.post("/shopify/byoa-start")
 @limiter.limit("30 per hour")
 def shopify_byoa_start():
@@ -35790,6 +35923,12 @@ def shopify_byoa_start():
         return jsonify({"ok": False, "error": "Dominio inválido. Usá el formato tutienda.myshopify.com"}), 400
     if not cid or not secret:
         return jsonify({"ok": False, "error": "Faltan el Client ID o el Client Secret."}), 400
+    extra = bool(data.get("extra"))
+    if extra:
+        err = _shop_extra_error(_user_actual(), shop)
+        if err:
+            return jsonify({"ok": False, "error": err}), 400
+    session["shop_extra"] = extra            # el callback sabe si suma una tienda o es la principal
     cfg = _shop_cfg()
     state = _secrets.token_urlsafe(16)
     session["shop_state"] = state
@@ -35815,6 +35954,7 @@ def conectar_shopify():
         return ("Dominio de tienda inválido. Usá el formato tutienda.myshopify.com", 400)
     state = _secrets.token_urlsafe(16)
     session["shop_state"] = state
+    session.pop("shop_extra", None)
     session["shop_dom"] = shop
     qs = _url.urlencode({"client_id": cfg["client_id"], "scope": cfg["scopes"],
                          "redirect_uri": cfg["redirect_uri"], "state": state})
@@ -35868,8 +36008,17 @@ def shopify_callback():
         tok["client_id"] = cid                       # para renovarlo después
         if session.get("shop_secret"):
             tok["client_secret"] = secret            # BYOA: la app es del usuario, no está en env
-    _shop_save_token(email, tok)          # token guardado BAJO EL EMAIL → cada uno ve solo lo suyo
-    for k in ("shop_state", "shop_dom", "shop_cid", "shop_secret"):
+    if session.get("shop_extra"):
+        # Tienda EXTRA: va a su propio archivo. La principal NO se toca.
+        err = _shop_extra_error(email, shop)
+        if err:
+            return (err, 400)
+        tok["email"] = email
+        tok["desde"] = _shop_extra_primer_pedido(shop, tok["access_token"])
+        _shop_extra_editar("%s#%s" % (email, shop), tok)
+    else:
+        _shop_save_token(email, tok)      # token guardado BAJO EL EMAIL → cada uno ve solo lo suyo
+    for k in ("shop_state", "shop_dom", "shop_cid", "shop_secret", "shop_extra"):
         session.pop(k, None)
     return redirect("/?integ=1", code=302)
 
@@ -35881,7 +36030,21 @@ def shopify_estado():
     d = _shop_tokens()
     conectado = bool(email and email in d)
     shop = (d.get(email) or {}).get("shop", "") if conectado else ""
-    return jsonify({"ok": True, "conectado": conectado, "shop": shop})
+    extras = [{"shop": x["shop"], "desde": x.get("desde") or ""}
+              for x in _shop_extra(email, renovar=False)] if email else []
+    return jsonify({"ok": True, "conectado": conectado, "shop": shop,
+                    "extras": extras, "cupos": SHOPIFY_EXTRA_MAX})
+
+
+@app.post("/shopify/quitar-extra")
+def shopify_quitar_extra():
+    """Saca UNA tienda extra. La principal no se toca."""
+    email = _user_actual()
+    if not email:
+        return jsonify({"ok": False, "error": "Tenés que iniciar sesión."}), 401
+    shop = _shop_normalizar((request.get_json(silent=True) or {}).get("shop", ""))
+    _shop_extra_editar("%s#%s" % (email, shop), None)
+    return jsonify({"ok": True})
 
 
 # ---------------- Tiendanube (OAuth un-clic, igual que Shopify) ----------------
