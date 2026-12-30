@@ -464,6 +464,50 @@ def _shop_de_num(email, num):
     return _shop_tokens().get(email), num
 
 
+# Clave interna "mail#2" = la tienda Shopify extra de esa cuenta (los pedidos salen como 1001-2).
+def _shop_tk(clave):
+    """Token de la tienda de esa clave: "mail" = principal, "mail#2" = la extra. None si no hay."""
+    base, sep, n = str(clave or "").rpartition("#")
+    if sep and n == "2":
+        ex = _shop_extra(base)
+        return ex[0] if ex else None
+    return _shop_tokens().get(clave)
+
+
+def _es2(num) -> bool:
+    return str(num or "").endswith("-2")
+
+
+def _num_ord(num) -> int:
+    n = str(num or "")
+    n = n[:-2] if _es2(n) else n
+    return int(n) if n.isdigit() else 0
+
+
+_SHOP_NOMBRE = {}      # {shop: (ts, nombre)}
+
+
+def _shop_nombre(tk) -> str:
+    """Nombre de la tienda para mostrar (el de Shopify; si no contesta, el dominio)."""
+    shop = (tk or {}).get("shop") or ""
+    ts, nom = _SHOP_NOMBRE.get(shop, (0, ""))
+    if nom and _time.time() - ts < 86400:
+        return nom
+    corto = shop.split(".")[0]
+    try:
+        r = requests.get("https://%s/admin/api/2026-07/shop.json" % shop, params={"fields": "name"},
+                         headers={"X-Shopify-Access-Token": tk.get("access_token")}, timeout=6)
+        if r.status_code == 200:
+            nom = str(((r.json() or {}).get("shop") or {}).get("name") or "").strip()[:40]
+            if nom:
+                _SHOP_NOMBRE[shop] = (_time.time(), nom)
+                return nom
+    except Exception:
+        pass
+    _SHOP_NOMBRE[shop] = (_time.time() - 86400 + 600, corto)      # reintenta en 10 min
+    return corto
+
+
 def _shop_save_token(key, data) -> None:
     d = _shop_tokens_raw()
     d[str(key)] = data
@@ -3036,7 +3080,7 @@ _SOLO_DASH = r"""
  window.rpComis=function(open){ var o=document.getElementById('rp-comis-ov'); if(!o)return; if(open){ var op=document.getElementById('rp-prod-ov'); if(op)op.style.display='none'; try{rpProdSetActive(false);}catch(e){} var oi=document.getElementById('rp-integ-ov'); if(oi){oi.style.display='none'; var ib=document.getElementById('rp-integ-btn'); if(ib)ib.classList.remove('rp-active');} var od=document.getElementById('rp-desp-ov'); if(od)od.style.display='none'; var _of=document.getElementById('rp-fact-ov'); if(_of)_of.style.display='none'; var _om=document.getElementById('rp-mov-ov'); if(_om)_om.style.display='none'; var _oix=document.getElementById('rp-imp-ov'); if(_oix)_oix.style.display='none'; var _oa=document.getElementById('rp-ads-ov'); if(_oa)_oa.style.display='none'; var _osk=document.getElementById('rp-stock-ov'); if(_osk)_osk.style.display='none'; var _olk=document.getElementById('rpf-lock'); if(_olk)_olk.style.display='none'; } o.style.display=open?'block':'none'; rpComisSetActive(!!open); if(open) rpComisLoad(); };
 
  // ===================== DESPACHOS =====================
- var _dRows=[], _dFilt='empaquetar', _dDesde=null, _dHasta=null, _dLoaded=false, _dTienda='todas', _dTiendas=[];
+ var _dRows=[], _dFilt='empaquetar', _dDesde=null, _dHasta=null, _dLoaded=false, _dTienda='todas', _dTiendas=[], _dTNom={};
  var _dLogi='todas';   // filtro de logistica: todas | andreani | flex
  var _DCOL=['#5aa2f5','#34d399','#f0b429','#a78bfa','#fb7185','#38bdf8','#f472b6'];
  function _dEsc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
@@ -3131,17 +3175,18 @@ _SOLO_DASH = r"""
      if(!j||!j.ok){ _dStat('No se pudo cargar'+((j&&j.err_detalle)?(' — '+j.err_detalle):'')+'.', '#fb7185'); return; }
      if(j._err){ _dStat('⚠ Error trayendo pedidos: '+(j.err_detalle||'desconocido'), '#fb7185'); }   // muestra el error REAL
      if(j.shopify===false){ _dRows=[]; _dLoaded=true; rpDRender(); _dStat('Conectá tu tienda (Shopify) en Integraciones para ver los despachos.', '#f0b429'); return; }
-     _dRows=j.rows||[]; _dLoaded=true; _dTiendas=j.tiendas||[]; rpDTiendasRender(); rpDLogiRender();
+     _dRows=j.rows||[]; _dLoaded=true; _dTiendas=j.tiendas||[]; _dTNom=j.tiendas_nom||{}; rpDTiendasRender(); rpDLogiRender();
      var R=j.resumen||{};
      [['empaquetar',R.empaquetar],['exportada',R.exportada],['enviada',R.enviada],['todas',R.todas]].forEach(function(x){
        var e1=document.getElementById('rp-d-n-'+x[0]), e2=document.getElementById('rp-d-m-'+x[0]);
        if(e1)e1.textContent=(x[1]&&x[1].n)||0; if(e2)e2.textContent=_dFmt((x[1]&&x[1].monto)||0);
      });
-     rpDRender(); _dStat('');
+     rpDRender(); _dStat(j.aviso?('⚠ '+j.aviso):'', '#f0b429');
    }).catch(function(){ if(b)b.style.opacity=''; _dStat('Error de conexión.', '#fb7185'); }); };
  window.rpDTiendasRender=function(){ var c=document.getElementById('rp-d-tiendas'); if(!c)return;
    if(!_dTiendas||_dTiendas.length<2){ c.style.display='none'; c.innerHTML=''; _dTienda='todas'; return; }
    var lab={shopify:'🛍️ Shopify', tn:'🟦 TiendaNube', meli:'🟨 MercadoLibre'};
+   if(_dTNom.shopify2){ lab.shopify='🛍️ '+_dEsc(_dTNom.shopify); lab.shopify2='🛍️ '+_dEsc(_dTNom.shopify2); }
    var opts=[['todas','Todas']].concat(_dTiendas.map(function(t){return [t,lab[t]||t];}));
    c.style.display='flex';
    c.innerHTML='<span style="color:#5b6b82;font-size:12px;font-weight:600;margin-right:2px">Tienda:</span>'+opts.map(function(o){var on=o[0]===_dTienda;return '<button onclick="rpDStore(\''+o[0]+'\')" style="background:'+(on?'#16233a':'#0b111c')+';border:1px solid '+(on?'#2f4a6b':'#1a2333')+';color:'+(on?'#8fbdf5':'#c7d2e0')+';border-radius:11px;padding:7px 13px;font-size:12.5px;font-weight:700;cursor:pointer">'+o[1]+'</button>';}).join('');
@@ -3196,7 +3241,7 @@ _SOLO_DASH = r"""
          +(_rcu?(' <a href="'+_dEsc(_rcu)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="color:#5aa2f5;font-size:11px;font-weight:700;text-decoration:none;margin-left:4px">seguimiento'+(r.rc_tracking?(' '+_dEsc(r.rc_tracking)):'')+' &#8599;</a>'):(r.rc_tracking?(' <span style="color:#8493a8;font-size:11px">'+_dEsc(r.rc_tracking)+'</span>'):'')); }
      return '<tr onmouseover="this.style.background=&#39;#0d1622&#39;" onmouseout="this.style.background=&#39;&#39;">'
        +'<td style="'+td+';width:36px"><input type="checkbox" class="rp-d-chk" value="'+_dEsc(r.num)+'" onclick="rpDCnt()" style="width:16px;height:16px;accent-color:#3b82f6;cursor:pointer"></td>'
-       +'<td style="'+td+';color:#cbd5e1;font-weight:700">#'+_dEsc(r.num)+w+(_dTiendas.length>=2?' <span style="font-size:9.5px;color:#5b6b82;font-weight:700;letter-spacing:.5px">'+(r.tienda==='shopify'?'SH':(r.tienda==='tn'?'TN':(r.tienda==='meli'?'ML':'')))+'</span>':'')+'</td>'
+       +'<td style="'+td+';color:#cbd5e1;font-weight:700">#'+_dEsc(r.num)+w+(_dTiendas.length>=2?' <span style="font-size:9.5px;color:#5b6b82;font-weight:700;letter-spacing:.5px">'+(_dTNom.shopify2&&_dTNom[r.tienda]?_dEsc(_dTNom[r.tienda]):r.tienda==='shopify'?'SH':(r.tienda==='tn'?'TN':(r.tienda==='meli'?'ML':'')))+'</span>':'')+'</td>'
        +'<td style="'+td+'"><span style="display:inline-flex;align-items:center;gap:9px"><span style="width:27px;height:27px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10.5px;font-weight:800;color:#fff;background:'+_dColor(r.nombre)+'">'+_dEsc(_dIni(r.nombre))+'</span>'+_dEsc(r.nombre)+'</span></td>'
        +'<td style="'+td+'">'+env+lg+est+'</td>'
        +'<td style="'+td+';color:#8493a8">'+_dEsc(r.localidad)+'</td>'
@@ -3526,34 +3571,38 @@ _SOLO_DASH = r"""
    }).catch(function(e){ _skuLibre(); res.innerHTML='<div style="color:#fb7185;font-size:12.5px">No se pudo procesar'+(typeof e==='string'?': '+e:'')+'.</div>'; }); inp.value=''; };
  // ---- Modal Enviar seguimiento ----
  window.rpDOpenSeg=function(){ var m=document.getElementById('rp-d-segov'); if(m){ m.style.display='flex'; var r=document.getElementById('rp-d-segres'); if(r)r.innerHTML=''; }
-   _dSegTienda=(_dTienda&&_dTienda!=='todas')?_dTienda:(_dTiendas[0]||'tn'); _dSeg=[]; rpDSegTiendaRender();
+   _dSegTienda=(_dTienda&&_dTienda!=='todas')?_dTienda:(_dTiendas[0]||'tn'); if(_dSegTienda==='shopify2') _dSegTienda='shopify'; _dSeg=[]; rpDSegTiendaRender();
    // si quedó un envío en marcha (se cerró el modal o se recargó la página), me reengancho a verlo
    try{ var _jj=localStorage.getItem('rpSegJob'); if(_jj && !window._rpSegEnv){ rpDSegVer(_jj,true,''); } }catch(e){} };
  window.rpDSegTiendaRender=function(){ var c=document.getElementById('rp-dseg-tienda'); if(!c)return;
-   if(!_dTiendas||_dTiendas.length<2){ c.style.display='none'; c.innerHTML=''; return; }
+   var _ts=(_dTiendas||[]).filter(function(t){return t!=='shopify2';});   // las 2 Shopify se separan solas, pedido por pedido
+   if(_ts.length<2){ c.style.display='none'; c.innerHTML=''; return; }
    var lab={shopify:'🛍️ Shopify', tn:'🟦 TiendaNube'};
    c.style.display='flex';
-   c.innerHTML='<span style="color:#5b6b82;font-size:12px;font-weight:600">Tienda:</span>'+_dTiendas.map(function(t){var on=t===_dSegTienda;return '<button onclick="rpDSegStore(\''+t+'\')" style="background:'+(on?'#16233a':'#0b111c')+';border:1px solid '+(on?'#2f4a6b':'#1a2333')+';color:'+(on?'#8fbdf5':'#c7d2e0')+';border-radius:10px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer">'+(lab[t]||t)+'</button>';}).join('');
+   c.innerHTML='<span style="color:#5b6b82;font-size:12px;font-weight:600">Tienda:</span>'+_ts.map(function(t){var on=t===_dSegTienda;return '<button onclick="rpDSegStore(\''+t+'\')" style="background:'+(on?'#16233a':'#0b111c')+';border:1px solid '+(on?'#2f4a6b':'#1a2333')+';color:'+(on?'#8fbdf5':'#c7d2e0')+';border-radius:10px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer">'+(lab[t]||t)+'</button>';}).join('');
  };
  window.rpDSegStore=function(t){ _dSegTienda=t; _dSeg=[]; var r=document.getElementById('rp-d-segres'); if(r)r.innerHTML=''; rpDSegTiendaRender(); };
  window.rpDCloseSeg=function(){ var m=document.getElementById('rp-d-segov'); if(m)m.style.display='none'; };
  var _dSeg=[], _dSegTienda='tn', _dSegWppOn=true;
  function _dSegChip(ok,color){ return ok?'<span style="color:'+color+';font-weight:800">✓</span>':'<span style="color:#3a4757">—</span>'; }
  function _dSegRender(){ var res=document.getElementById('rp-d-segres'); if(!res)return;
-   var _nsh=_dSeg.filter(function(o){return o.tienda==='shopify';}).length, _ntn=_dSeg.length-_nsh, _mix=(_nsh>0&&_ntn>0);
+   var _n2=_dSeg.filter(function(o){return o.tienda==='shopify2';}).length;
+   var _nsh=_dSeg.filter(function(o){return o.tienda==='shopify'||o.tienda==='shopify2';}).length, _ntn=_dSeg.length-_nsh, _mix=(_nsh>0&&_ntn>0);
    var STORE=_mix?'la tienda':(_dSegTienda==='shopify'?'Shopify':'TiendaNube');
    var r={ambos:0,solo_tn:0,solo_wpp:0,nada:0}; _dSeg.forEach(function(o){ if(o.tn&&o.wpp)r.ambos++; else if(o.tn)r.solo_tn++; else if(o.wpp)r.solo_wpp++; else r.nada++; });
    var _vis=_dSeg.filter(function(o){ return !o.tn || (_dSegWppOn && !o.wpp); });   // en la tabla, SOLO las que faltan
    var _nflex=_dSeg.filter(function(o){return o.carrier==='envialo';}).length, _nand=_dSeg.length-_nflex;
    var filas=_vis.map(function(o){ var _fx=(o.carrier==='envialo'||o.carrier==='rpflex'); var tpl=_fx?('⚡ flex · '+(o.unidades||0)+'u'):((o.unidades>=2)?('combo · '+o.unidades+'u'):(o.unidades==1?'simple · 1u':'—'));
      var st=!o.wa_id?' <span style="color:#fb7185;font-size:10px">sin tel</span>':'';
-     if(_mix) st+=(o.tienda==='shopify'?' <span style="color:#a78bfa;font-size:10px">Shopify</span>':' <span style="color:#5aa2f5;font-size:10px">TN</span>');
+     if(_n2) st+=' <span style="color:#a78bfa;font-size:10px">'+_dEsc(_dTNom[o.tienda]||(o.tienda==='tn'?'TN':'Shopify'))+'</span>';
+     else if(_mix) st+=(o.tienda==='shopify'?' <span style="color:#a78bfa;font-size:10px">Shopify</span>':' <span style="color:#5aa2f5;font-size:10px">TN</span>');
      return '<tr><td style="padding:8px;border-top:1px solid #141c2a;color:#cbd5e1;font-weight:700">#'+_dEsc(o.num)+'</td>'
        +'<td style="padding:8px;border-top:1px solid #141c2a;color:#e7edf5">'+_dEsc(o.nombre||'')+st+'</td>'
        +'<td style="padding:8px;border-top:1px solid #141c2a;color:#8493a8;font-size:11px">'+_dEsc(tpl)+'</td>'
        +'<td style="padding:8px;border-top:1px solid #141c2a;text-align:center">'+_dSegChip(o.tn,'#5aa2f5')+'</td>'
        +(_dSegWppOn?('<td style="padding:8px;border-top:1px solid #141c2a;text-align:center">'+_dSegChip(o.wpp,'#34d399')+'</td>'):'')+'</tr>'; }).join('');
    var al='';
+   if(_n2&&_dSeg.length>_n2) al+='<div style="color:#8fbdf5;font-size:12px;margin-bottom:4px">🛍️ <b>'+_n2+'</b> de <b>'+_dEsc(_dTNom.shopify2||'la segunda tienda')+'</b> — a cada pedido se le carga el seguimiento en SU tienda.</div>';
    if(_mix) al+='<div style="color:#8fbdf5;font-size:12px;margin-bottom:4px">🛍️🟦 PDF mezclado de tiendas: <b>'+_nsh+' de Shopify</b> y <b>'+_ntn+' de TiendaNube</b> — a cada pedido se le carga el seguimiento en SU tienda.</div>';
    if(_nflex&&_nand) al+='<div style="color:#c4b5fd;font-size:12px;margin-bottom:4px">📦 PDF mezclado: <b>'+_nand+' de Andreani</b> y <b>'+_nflex+' de Envialo Flex</b> — a cada uno le va su link y su plantilla.</div>';
    else if(_nflex) al+='<div style="color:#c4b5fd;font-size:12px;margin-bottom:4px">⚡ Etiquetas de <b>Envialo Flex</b> — link de RedChat y plantilla <b>seguimiento_flex</b> (avisa 24/48 hs).</div>';
@@ -3921,6 +3970,13 @@ _SOLO_DASH = r"""
   fetch('/pf-sku-set',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pid:id,packs:packs})})
    .then(function(r){return r.json();}).then(function(j){ if(st){ if(j&&j.ok){ st.style.color='#34d399'; st.textContent=(on&&on.checked)?'Guardado':'Desactivado'; } else { st.style.color='#f87171'; st.textContent='No se pudo guardar'; } setTimeout(function(){ if(st) st.textContent=''; },1800); } })
    .catch(function(){ if(st){ st.style.color='#f87171'; st.textContent='Error, probá de nuevo'; } }); };
+ // Con 2 tiendas: botones para ver los productos de una sola; en "Todas" cada tienda va en su seccion.
+ var _rpProdT='todas';
+ window.rpProdTienda=function(t){ _rpProdT=t; rpProdFiltrar(); };
+ function rpProdFiltrar(){ var bs=document.querySelectorAll('#rp-prod-tds button'), k;
+  for(k=0;k<bs.length;k++){ var on=bs[k].getAttribute('data-t')===_rpProdT; bs[k].style.background=on?'#16233a':'#0b111c'; bs[k].style.borderColor=on?'#2f4a6b':'#1a2333'; bs[k].style.color=on?'#8fbdf5':'#c7d2e0'; }
+  var gs=document.querySelectorAll('#rp-prod-body tbody[data-t]');
+  for(k=0;k<gs.length;k++) gs[k].style.display=(_rpProdT==='todas'||gs[k].getAttribute('data-t')===_rpProdT)?'':'none'; }
  function rpProdLoad(){ var chip=document.getElementById('rp-prod-chip'), warn=document.getElementById('rp-prod-warn'), body=document.getElementById('rp-prod-body'); if(!body)return;
   body.innerHTML='<div style="color:#94a3b8;font-size:13px;padding:24px 4px">Cargando...</div>'; warn.innerHTML=''; chip.innerHTML='';
   fetch('/pf-productos').then(function(r){return r.json();}).then(function(j){
@@ -3928,7 +3984,14 @@ _SOLO_DASH = r"""
    if(!tienda){ chip.innerHTML=''; warn.innerHTML=''; body.innerHTML='<div style="text-align:center;color:#94a3b8;font-size:13.5px;padding:46px 12px;border:1px dashed #24354c;border-radius:12px;margin-top:8px">A&uacute;n no conectaste una tienda.<br><span style="font-size:12.5px;line-height:1.9">Conect&aacute; <b style="color:#cbd5e1">Shopify</b> o <b style="color:#cbd5e1">Tiendanube</b> en Integraciones y ac&aacute; van a aparecer tus productos.</span></div>'; return; }
    chip.innerHTML='<span style="display:inline-flex;align-items:center;gap:9px;background:#0d1826;border:1px solid #29527e;color:#e2e8f0;border-radius:12px;padding:9px 14px;font-weight:600;font-size:13.5px">'+(tienda==='Shopify'?L.shopify:L.tn)+'<span>'+tienda+'</span><span style="background:#152238;border:1px solid #23344d;color:#93c5fd;border-radius:20px;padding:1px 9px;font-size:12px;font-weight:700">'+ps.length+'</span><span style="width:8px;height:8px;border-radius:50%;background:#22c55e"></span></span>';
    if(!ps.length){ warn.innerHTML=''; body.innerHTML='<div style="color:#94a3b8;font-size:13px;padding:24px 4px">Tu tienda no tiene productos cargados todav&iacute;a.</div>'; return; }
-   var h='<table style="width:100%;border-collapse:collapse;margin-top:14px"><thead><tr><th style="text-align:left;color:#94a3b8;font-size:12px;font-weight:600;padding:9px 10px;border-bottom:1px solid #1a2636">Producto</th><th style="text-align:right;color:#94a3b8;font-size:12px;font-weight:600;padding:9px 10px;border-bottom:1px solid #1a2636">Precio de venta</th><th style="text-align:right;color:#94a3b8;font-size:12px;font-weight:600;padding:9px 10px;border-bottom:1px solid #1a2636">SKU</th><th style="text-align:right;color:#94a3b8;font-size:12px;font-weight:600;padding:9px 10px;border-bottom:1px solid #1a2636">Costo</th></tr></thead><tbody>';
+   var h='<table style="width:100%;border-collapse:collapse;margin-top:14px"><thead><tr><th style="text-align:left;color:#94a3b8;font-size:12px;font-weight:600;padding:9px 10px;border-bottom:1px solid #1a2636">Producto</th><th style="text-align:right;color:#94a3b8;font-size:12px;font-weight:600;padding:9px 10px;border-bottom:1px solid #1a2636">Precio de venta</th><th style="text-align:right;color:#94a3b8;font-size:12px;font-weight:600;padding:9px 10px;border-bottom:1px solid #1a2636">SKU</th><th style="text-align:right;color:#94a3b8;font-size:12px;font-weight:600;padding:9px 10px;border-bottom:1px solid #1a2636">Costo</th></tr></thead>';
+   var gr=(j.grupos||[]), sep=gr.length>1, todos=ps;
+   if(!sep) gr=[{id:'',nombre:''}];
+   else { if(_rpProdT!=='todas'&&!gr.some(function(g){return g.id===_rpProdT;})) _rpProdT='todas';
+    h='<div id="rp-prod-tds" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px"><span style="color:#5b6b82;font-size:12px;font-weight:600">Tienda:</span>'
+     +[{id:'todas',nombre:'Todas'}].concat(gr).map(function(g){return '<button data-t="'+g.id+'" onclick="rpProdTienda(\''+g.id+'\')" style="background:#0b111c;border:1px solid #1a2333;color:#c7d2e0;border-radius:11px;padding:7px 13px;font-size:12.5px;font-weight:700;cursor:pointer">'+esc(g.nombre)+'</button>';}).join('')+'</div>'+h; }
+   gr.forEach(function(g){ ps=sep?todos.filter(function(p){return p.tienda===g.id;}):todos;
+   h+='<tbody'+(sep?' data-t="'+g.id+'"':'')+'>'+(sep?'<tr><td colspan="4" style="padding:18px 10px 8px;color:#e2e8f0;font-weight:700;font-size:13.5px">'+esc(g.nombre)+' <span style="color:#64748b;font-weight:600;font-size:12px">'+ps.length+(ps.length===1?' producto':' productos')+'</span></td></tr>':'');
    ps.forEach(function(p){ var img=p.img?'<img src="'+p.img+'" style="width:100%;height:100%;object-fit:cover">':'&#128247;';
     var esVar=(p.sku_tipo==='variable');
     var cmap=(p.costo&&typeof p.costo==='object')?p.costo:{};
@@ -3954,7 +4017,8 @@ _SOLO_DASH = r"""
     +'<td style="padding:14px 10px;border-bottom:1px solid #141f2e;text-align:right;color:#f1f5f9;font-weight:600;font-size:14px;vertical-align:top">'+(p.precio?('$ '+Number(p.precio).toLocaleString('es-AR')):'&mdash;')+'</td>'
     +'<td style="padding:14px 10px;border-bottom:1px solid #141f2e;text-align:right;vertical-align:top">'+skuC+'</td>'
     +'<td style="padding:14px 10px;border-bottom:1px solid #141f2e;text-align:right;vertical-align:top">'+costC+'</td></tr>'+_rpPackFila(p); });
-   h+='</tbody></table>'; body.innerHTML=h; rpProdWarn();
+   h+='</tbody>'; });
+   h+='</table>'; body.innerHTML=h; if(sep) rpProdFiltrar(); rpProdWarn();
    var rf=document.getElementById('rp-prod-ref'); if(rf) rf.onclick=rpProdLoad;
   }).catch(function(){ body.innerHTML='<div style="color:#f87171;font-size:13px;padding:24px 4px">No se pudieron cargar los productos.</div>'; }); }
  if(new URLSearchParams(location.search).get('integ')==='1'){ try{history.replaceState({},'','/');}catch(e){} var _n=0,_t=setInterval(function(){ _n++; var o=document.getElementById('rp-integ-ov'); if(o){ clearInterval(_t); window.rpInteg(true); o.style.display='block'; return; } if(_n>50)clearInterval(_t); },300); }
@@ -11025,14 +11089,24 @@ def _despachos_orders(email, desde=None, hasta=None, refresh=False):
     deadline = _t.time() + 55
     out = []
     sh = _despachos_orders_shopify(email, desde, hasta, refresh=refresh, deadline=deadline)
+    # TIENDA SHOPIFY EXTRA (30-12): sus pedidos van con tienda="shopify2" y numero 1001-2, asi
+    # nunca se cruzan con el mismo numero de la principal. Si falla, la principal sale igual.
+    sh2 = None
+    if _shop_extra(email):
+        try:
+            sh2 = _despachos_orders_shopify(email, desde, hasta, refresh=refresh, deadline=deadline, n2=True)
+        except Exception as _e:
+            _DESP2_FALLO[email] = "%s: %s" % (type(_e).__name__, str(_e)[:80])
     tn = _tiendanube_orders(email, desde, hasta, refresh=refresh, deadline=deadline)
-    if sh is None and tn is None:
+    if sh is None and tn is None and sh2 is None:
         return None                      # ninguna tienda conectada
     if sh:
         out.extend(sh)
+    if sh2:
+        out.extend(sh2)
     if tn:
         out.extend(tn)
-    out.sort(key=lambda x: int(x["num"]) if str(x["num"]).isdigit() else 0, reverse=True)
+    out.sort(key=lambda x: _num_ord(x["num"]), reverse=True)
     return out
 
 
@@ -11248,6 +11322,7 @@ def _desp_inval_ts(email) -> float:
 
 
 def _desp_cache_invalidar(email) -> None:
+    email = email[:-2] if str(email).endswith("#2") else email      # la marca vale para las dos tiendas
     try:
         try:
             d = _json.loads(_DESP_INVAL_FILE.read_text(encoding="utf-8"))
@@ -11354,19 +11429,26 @@ def _heavy(fn):
     return _w
 
 
-def _despachos_orders_shopify(email, desde=None, hasta=None, refresh=False, deadline=None):
+_DESP2_FALLO = {}     # {email: error} de la ultima bajada de la tienda extra
+
+
+def _despachos_orders_shopify(email, desde=None, hasta=None, refresh=False, deadline=None, n2=False):
     """Órdenes de Shopify PAGADAS y NO despachadas (para despachar por Andreani).
     Solo entran las PAGADAS (si no está paga, no aparece). Filtra por fecha si se pasa desde/hasta.
     Los pedidos crudos de Shopify se CACHEAN (lo lento); la lista final se rearma siempre (rápido)
-    con el estado local actualizado. refresh=True fuerza volver a bajar todo."""
+    con el estado local actualizado. refresh=True fuerza volver a bajar todo.
+    n2=True = la tienda Shopify extra (cache propio "mail#2", numeros con -2)."""
     import time as _t
-    tk = _shop_tokens().get(email)
+    clave = email + "#2" if n2 else email
+    tk = _shop_tk(clave)
     if not tk or not tk.get("access_token"):
         return None
     shop, token = tk.get("shop"), tk.get("access_token")
-    ckey = "todo"        # UNA sola clave: las fechas se filtran abajo, en Python (ver nota)
+    ckey = ("todo|%s" % shop) if n2 else "todo"        # UNA sola clave: las fechas se filtran abajo, en Python (ver nota)
     _desp_cache_load()                    # trae el caché de disco (tras deploy) → carga instantánea
-    _c = _DESP_CACHE.get(email)
+    _c = _DESP_CACHE.get(clave)
+    if n2 and _c and _c.get("key") != ckey:
+        _c = None                         # el cache es de otra tienda extra (se cambio): no se usa
     orders = None
     _got = False
     if ((not refresh) and _c and _c.get("key") == ckey and (_t.time() - _c.get("ts", 0) < _DESP_TTL)
@@ -11419,8 +11501,12 @@ def _despachos_orders_shopify(email, desde=None, hasta=None, refresh=False, dead
                         _completo = True                             # no hay mas paginas
                         break
                     _url, _pars = _next, None    # la URL del cursor ya trae todos los filtros
-            except Exception:
+                if n2:
+                    _DESP2_FALLO.pop(email, None)
+            except Exception as _e2:
                 _completo = False
+                if n2:
+                    _DESP2_FALLO[email] = "%s: %s" % (type(_e2).__name__, str(_e2)[:80])
                 if _c and _c.get("orders") is not None:
                     orders = _c["orders"]                        # si Shopify falla, uso el último caché
                 else:
@@ -11431,7 +11517,7 @@ def _despachos_orders_shopify(email, desde=None, hasta=None, refresh=False, dead
         # se muestra lo ultimo conocido pero NO se renueva la hora, asi el proximo pedido
         # reintenta en vez de esperar otros 10 minutos.
         if _completo and (orders or not (_c and _c.get("orders"))):
-            _DESP_CACHE[email] = {"key": ckey, "ts": _t.time(), "orders": orders}
+            _DESP_CACHE[clave] = {"key": ckey, "ts": _t.time(), "orders": orders}
             _desp_cache_save()            # persisto a disco → el próximo deploy no arranca frío
     st = _desp_state(email)
     _skus_dsp = _skus_map(email)      # packs-variantes (opt-in): sin packs = quantity
@@ -11468,6 +11554,8 @@ def _despachos_orders_shopify(email, desde=None, hasta=None, refresh=False, dead
             continue
         tiene_trk = any(f.get("tracking_number") for f in (o.get("fulfillments") or []))
         num = str(o.get("order_number") or o.get("name") or "").replace("#", "").strip()
+        if n2:
+            num += "-2"
         sa = _D(o.get("shipping_address"))
         cust = o.get("customer") or {}
         nombre = (sa.get("name") or (((cust.get("first_name") or "") + " " + (cust.get("last_name") or "")).strip())
@@ -11493,7 +11581,7 @@ def _despachos_orders_shopify(email, desde=None, hasta=None, refresh=False, dead
         if _rcp and _rcp["rc_pagado"] and not _rcp["rc_etiqueta_error"] and not tiene_trk and not st.get(num):
             estado = "enviada"
         out.append({
-            "tienda": "shopify", "num": num, "nombre": nombre.strip(), "tipo": "sucursal" if suc else "domicilio",
+            "tienda": "shopify2" if n2 else "shopify", "num": num, "nombre": nombre.strip(), "tipo": "sucursal" if suc else "domicilio",
             "localidad": localidad, "cp": cp, "provincia": prov, "unidades": unidades,
             "total": round(float(o.get("total_price") or o.get("current_total_price") or 0), 2),
             "tel": tel, "dni": _dni_de(o), "fecha": o.get("created_at") or "",
@@ -11507,7 +11595,7 @@ def _despachos_orders_shopify(email, desde=None, hasta=None, refresh=False, dead
         })
         if _rcp is not None:
             out[-1].update(_rcp)
-    out.sort(key=lambda x: int(x["num"]) if str(x["num"]).isdigit() else 0, reverse=True)
+    out.sort(key=lambda x: _num_ord(x["num"]), reverse=True)
     return out
 
 
@@ -11555,10 +11643,18 @@ def pf_despachos_list():
     tiendas = []                                     # qué tiendas hay conectadas (para el selector: solo si son 2+)
     if (_shop_tokens().get(email) or {}).get("access_token"):
         tiendas.append("shopify")
+    nombres, aviso = {}, ""
+    _ex = _shop_extra(email, renovar=False)
+    if _ex:                                          # 2 Shopify: cada una con su nombre
+        tiendas.append("shopify2")
+        nombres = {"shopify": _shop_nombre(_shop_tokens().get(email)), "shopify2": _shop_nombre(_ex[0])}
+        if _DESP2_FALLO.get(email):
+            aviso = "No pude traer los pedidos nuevos de %s (%s)" % (nombres["shopify2"], _DESP2_FALLO[email])
     _tktn = _tn_tokens().get(email) or {}
     if _tktn.get("access_token") and _tktn.get("store_id"):
         tiendas.append("tn")
     return jsonify({"ok": True, "shopify": True, "rows": rows, "tiendas": tiendas,
+                    "tiendas_nom": nombres, "aviso": aviso,
                     "resumen": {
                         "empaquetar": {"n": len(grp["empaquetar"]), "monto": _suma(grp["empaquetar"])},
                         "exportada": {"n": len(grp["exportada"]), "monto": _suma(grp["exportada"])},
@@ -13787,8 +13883,8 @@ def pf_despachos_sku_sync():
     if not email:
         return jsonify({"ok": False})
     n = 0
-    try:
-        tk = _shop_tokens().get(email)
+    for tk in [_shop_tokens().get(email)] + _shop_extra(email):
+      try:
         if tk and tk.get("access_token"):
             r = requests.get("https://%s/admin/api/2026-07/products.json" % tk.get("shop"),
                              headers={"X-Shopify-Access-Token": tk.get("access_token")},
@@ -13808,7 +13904,7 @@ def pf_despachos_sku_sync():
                         n += 1
                         break
             _skus_save(email, skus)
-    except Exception:
+      except Exception:
         pass
     return jsonify({"ok": True, "n": n})
 
@@ -13894,12 +13990,12 @@ def _sku_de_items(items, skus):
 
 
 def _sku_nint(texto):
-    m = _re_and.search(r'N[°ºo]?\s*Interno\s*:\s*#?\s*(\d+)', texto)
+    m = _re_and.search(r'N[°ºo]?\s*Interno\s*:\s*#?\s*(\d+(?:-2(?!\d))?)', texto)
     return m.group(1) if m else ""
 
 
 def _sku_id(texto):
-    m = _re_and.search(r'(?:N[°ºo]?\s*Interno|Id)\s*:\s*#?\s*(\d+)', texto, _re_and.I)
+    m = _re_and.search(r'(?:N[°ºo]?\s*Interno|Id)\s*:\s*#?\s*(\d+(?:-2(?!\d))?)', texto, _re_and.I)
     return m.group(1) if m else ""
 
 
@@ -13913,14 +14009,35 @@ def _sku_es_flex(texto) -> bool:
 
 def _sku_venta(texto):
     """Flex escribe el numero de pedido como 'Venta: 7373' (Andreani usa 'N° Interno')."""
-    m = _re_and.search(r"Venta:\s*#?\s*(\d+)", texto, _re_and.I)
+    m = _re_and.search(r"Venta:\s*#?\s*(\d+(?:-2(?!\d))?)", texto, _re_and.I)
     return m.group(1) if m else ""
 
 
-def _sku_pedido(texto, nuevo):
+def _sku_pedido(texto, nuevo, suf=False):
+    """suf=True (cuenta con tienda extra): respeta el "-2" del numero. Sin tienda extra se corta,
+    como siempre."""
     if _sku_es_flex(texto):
-        return _sku_venta(texto)
-    return _sku_nint(texto) if nuevo else _sku_id(texto)
+        n = _sku_venta(texto)
+    else:
+        n = _sku_nint(texto) if nuevo else _sku_id(texto)
+    return n if suf else n.partition("-")[0]
+
+
+def _sku_parecido(label_nom, pedido_nom) -> int:
+    """Cuantas palabras del nombre comparten la etiqueta y el pedido."""
+    return len(_sku_tokens(label_nom) & _sku_tokens(pedido_nom))
+
+
+def _sku_elegir(mapa, ped, lnom):
+    """(entrada, hay_candidatos) para una etiqueta. Con "-2" SOLO la tienda extra. Sin "-2" la
+    principal, salvo que el nombre se parezca MAS al pedido del mismo numero de la extra."""
+    cands = mapa.get(str(ped)) or [] if ped else []
+    ent = next((c for c in cands if _sku_nombre_coincide(lnom, c.get("nom", ""))), None)
+    otros = [] if (not ped or _es2(ped)) else (mapa.get("%s-2" % ped) or [])
+    for c in otros:
+        if _sku_parecido(lnom, c.get("nom", "")) > (_sku_parecido(lnom, ent.get("nom", "")) if ent else 0):
+            ent = c
+    return ent, bool(cands or otros)
 
 
 def _sku_estampar_nuevo(pg, sku):
@@ -14112,6 +14229,25 @@ def _sku_pedidos_map(email, prog=None):
                 _p("Shopify falló: %s: %s" % (type(_e).__name__, str(_e)[:90]))
             finally:
                 _SHOP_SEM.release()
+    # --- Shopify extra: entra como "1001-2" con SUS productos (y por lo tanto su SKU) ---
+    for tk2 in _shop_extra(email):
+        if _t.time() >= deadline or not _SHOP_SEM.acquire(timeout=4):
+            _p("La segunda tienda quedó para buscar uno por uno")
+            break
+        try:
+            _p("Bajando pedidos de %s…" % tk2["shop"].split(".")[0])
+            _sk2 = _skus_map(email)
+            for o in _shopify_orders(tk2["shop"], tk2["access_token"],
+                                     (_dt.date.today() - _dt.timedelta(days=35)).isoformat(), _hoy(),
+                                     deadline=deadline, max_pages=10, timeout=12, extra_fields="fulfillments"):
+                num, ent = _sku_shop_entry(o, _sk2)
+                if num:
+                    ent["tienda"] = "shopify2"
+                    mapa.setdefault(num + "-2", []).append(ent)
+        except Exception as _e:
+            _p("La segunda tienda falló: %s: %s" % (type(_e).__name__, str(_e)[:90]))
+        finally:
+            _SHOP_SEM.release()
     _p("Guardando la caché (%d pedidos)…" % len(mapa))
     _SKU_PED_CACHE[email] = (_t.time(), mapa)
     _sku_ped_save()                        # persisto a disco → el próximo deploy no arranca frío
@@ -14165,31 +14301,36 @@ def _sku_buscar_faltantes(email, nums, mapa, prog=None):
     _p("Buscando %d pedido(s) que no estaban en la lista: %s" % (len(nums), ", ".join("#" + n for n in nums[:12])))
     fin = _t.time() + 25
     hallados = 0
-    tks = _shop_tokens().get(email)
+    tks_1 = _shop_tokens().get(email)
+    tks_2 = _shop_tk(email + "#2")
     tk = _tn_tokens().get(email)
     _skus_pk = _skus_map(email)
     for n in nums:
         if _t.time() > fin:
             _p("Búsqueda puntual cortada por tiempo")
             break
+        _dos, real = _es2(n), (n[:-2] if _es2(n) else n)      # "1001-2" se busca SOLO en la extra
+        tks = tks_2 if _dos else tks_1
         if tks and tks.get("access_token"):
             try:
-                for nombre in (n, "#" + n):
+                for nombre in (real, "#" + real):
                     r = requests.get("https://%s/admin/api/2026-07/orders.json" % tks.get("shop"),
                                      headers={"X-Shopify-Access-Token": tks.get("access_token")},
                                      params={"name": nombre, "status": "any", "limit": 5,
                                              "fields": "id,order_number,name,line_items,shipping_address,"
                                                        "customer,fulfillments,cancelled_at"}, timeout=10)
                     lst = [o for o in ((r.json() or {}).get("orders") or [])
-                           if str(o.get("order_number") or "") == n] if r.status_code == 200 else []
+                           if str(o.get("order_number") or "") == real] if r.status_code == 200 else []
                     if lst:
                         for o in lst:
                             _num, ent = _sku_shop_entry(o, _skus_pk)
+                            if _dos:
+                                ent["tienda"] = "shopify2"
                             mapa.setdefault(n, []).append(ent)
                         break
             except Exception as _e:
                 _p("Shopify #%s: %s" % (n, type(_e).__name__))
-        if tk and tk.get("access_token") and tk.get("store_id"):
+        if not _dos and tk and tk.get("access_token") and tk.get("store_id"):
             try:
                 r = requests.get("%s/%s/orders" % (TN_API, tk["store_id"]), headers=_tn_headers(tk["access_token"]),
                                  params={"q": n, "per_page": 10,
@@ -14348,6 +14489,7 @@ def _sku_run(job, data, email):
             pass
         total = len(doc)
         st["total"] = total
+        _suf = bool(_shop_extra(email))
         _etapa("Leyendo %d etiquetas del PDF…" % total)
         # Etiquetas cuyo pedido no vino en el sync (más viejo que lo que alcanzó a bajar, o entró
         # después de la caché): se buscan una por una por número ANTES de estampar.
@@ -14356,7 +14498,7 @@ def _sku_run(job, data, email):
             for _pg in doc:
                 _tx = _pg.get_text()
                 _nv = ("Bulto" in _tx) and bool(_re_and.search(r"Peso:\s*\d+\s*Gr", _tx, _re_and.I))
-                _pd = _sku_pedido(_tx, _nv)
+                _pd = _sku_pedido(_tx, _nv, _suf)
                 if _pd and str(_pd) not in mapa:
                     _falt.append(str(_pd))
             if _falt:
@@ -14378,18 +14520,15 @@ def _sku_run(job, data, email):
                 _job_put(job, st)
             texto = pg.get_text()
             nuevo = ("Bulto" in texto) and bool(_re_and.search(r"Peso:\s*\d+\s*Gr", texto, _re_and.I))
-            ped = _sku_pedido(texto, nuevo)
-            cands = mapa.get(str(ped)) if ped else None
-            if not cands:
+            ped = _sku_pedido(texto, nuevo, _suf)
+            _lnom = _sku_label_nombre(texto)
+            ent, _hay = _sku_elegir(mapa, ped, _lnom)
+            if not _hay:
                 sin_pedido += 1
                 detalle.append({"pedido": ped or "?", "sku": ""})
                 orden.append(((999999, 0, ""), i)); continue
             # POR TIENDA: el mismo nº puede existir en Shopify Y Tiendanube → elijo por NOMBRE del destinatario.
-            _lnom = _sku_label_nombre(texto)
-            ent = None
-            for _c in cands:
-                if _sku_nombre_coincide(_lnom, _c.get("nom", "")):
-                    ent = _c; break
+            # (lo resuelve _sku_elegir)
             if ent is None:
                 conflicto += 1
                 detalle.append({"pedido": ped or "?", "sku": "", "conflicto": True})
@@ -17646,7 +17785,7 @@ def _seg_track_info(p) -> dict:
     return {"company": "Andreani", "number": trk}
 
 
-def _seg_leer_pdf(fp) -> list:
+def _seg_leer_pdf(fp, suf=False) -> list:
     """Saca de cada etiqueta el pedido + el seguimiento, detectando SOLO el transportista.
 
     Son dos etiquetas distintas y NO se pueden mezclar: cada una tiene su link de seguimiento
@@ -17662,6 +17801,7 @@ def _seg_leer_pdf(fp) -> list:
         Ojo: en la etiqueta de Envialo el nombre va en el renglon de ABAJO de 'Destinatario',
         no en la misma linea como en Andreani.
     """
+    # suf=True (cuenta con tienda extra): respeta el "-2" del numero de pedido (tienda extra).
     import fitz, re
     doc = fitz.open(fp)
     out, vistos = [], set()
@@ -17674,25 +17814,27 @@ def _seg_leer_pdf(fp) -> list:
             re.search(r"D\s?I\s?R\s?E\s?C\s?C\s?I\s?O\s?N", t)
         if _es_rp:
             carrier = "rpflex"
-            ped = re.search(r"P\s?E\s?D\s?I\s?D\s?O\s*#\s*(\d+)", t)
+            ped = re.search(r"P\s?E\s?D\s?I\s?D\s?O\s*#\s*(\d+(?:-2(?!\d))?)", t)
             seg = re.search(r"^\s*(\d{5})\s*$", t, re.M)
             dest = re.search(r"R\s?E\s?C\s?I\s?B\s?E\s*\n\s*(.+)", t)
         elif re.search(r"Rte\.?\s*:\s*ENVIALO", t, re.I) or re.search(r"Envio:\s*e\d{5,}", t, re.I):
             carrier = "envialo"
-            ped = re.search(r"Venta:\s*#?\s*(\d+)", t, re.I)
+            ped = re.search(r"Venta:\s*#?\s*(\d+(?:-2(?!\d))?)", t, re.I)
             seg = re.search(r"Envio:\s*e0*(\d+)", t, re.I)
             dest = re.search(r"Destinatario\s*\n\s*(.+)", t)
         else:
             carrier = "andreani"
-            ped = re.search(r"N[°ºo]?\s*Interno\s*:\s*#?\s*(\d+)", t) or re.search(r"\bId:\s*#?\s*(\d+)", t, re.I)
+            ped = re.search(r"N[°ºo]?\s*Interno\s*:\s*#?\s*(\d+(?:-2(?!\d))?)", t) or re.search(r"\bId:\s*#?\s*(\d+(?:-2(?!\d))?)", t, re.I)
             seg = re.search(r"seguimiento:\s*(\d+)", t, re.I) or re.search(r"\b(3600\d{9,13})\b", t)
             dest = re.search(r"Destinatario:\s*(.+)", t)
         if not (seg and ped):
             continue
-        num = ped.group(1)
-        if num in vistos:
+        num = ped.group(1) if suf else ped.group(1).partition("-")[0]
+        # con 2 Shopify puede haber dos #1001 distintos en el mismo PDF: se separan por destinatario
+        _kv = (num, dest.group(1).strip() if dest else "") if suf else num
+        if _kv in vistos:
             continue
-        vistos.add(num)
+        vistos.add(_kv)
         out.append({"pedido": num, "seguimiento": seg.group(1), "carrier": carrier,
                     "dest": dest.group(1).strip() if dest else ""})
     doc.close()
@@ -17754,7 +17896,8 @@ def _seg_estado_tn(o: dict) -> bool:
 
 
 def _seg_shop_conn(email):
-    tk = _shop_tokens().get(email) or {}
+    """email = tienda principal; "mail#2" = la tienda Shopify extra."""
+    tk = _shop_tk(email) or {}
     return (tk.get("shop"), tk.get("access_token")) if (tk.get("shop") and tk.get("access_token")) else (None, None)
 
 
@@ -17799,9 +17942,19 @@ def _seg_mapa_orders_shopify(email, numeros) -> dict:
     """number(str) → order dict de Shopify. En vez del SEARCH por nombre de GraphQL (lento: en tiendas
     con muchos pedidos cada query tarda >15s y timeoutea), traigo los pedidos RECIENTES por REST en
     lotes de 250 (como Despachos) y matcheo localmente por order_number. Rápido y sin throttle."""
+    # Los "1001-2" son de la tienda extra: se buscan alla y vuelven con la misma clave.
+    _n2 = [str(x).strip() for x in numeros if _es2(str(x).strip())]
+    if _n2 and not str(email).endswith("#2"):
+        out = _seg_mapa_orders_shopify(email, [x for x in numeros if not _es2(str(x).strip())])
+        m2 = _seg_mapa_orders_shopify(str(email) + "#2", [x[:-2] for x in _n2])
+        out.update({x: m2[x[:-2]] for x in _n2 if x[:-2] in m2})
+        return out
+    if not [x for x in numeros if str(x).strip()]:
+        return {}
     shop, atok = _seg_shop_conn(email)
     if not shop:
         return {}
+    _extra = str(email).endswith("#2")
     H = {"X-Shopify-Access-Token": atok}
     want = set(str(x).strip() for x in numeros if str(x).strip())
     mapa = {}
@@ -17809,12 +17962,14 @@ def _seg_mapa_orders_shopify(email, numeros) -> dict:
     #    redeploy la memoria arranca vacía, pero el disco tiene los pedidos → el seguimiento NO se recontra-cuelga.
     _desp_cache_load()
     _c = _DESP_CACHE.get(email)
+    if _extra and _c and _c.get("key") != "todo|%s" % shop:
+        _c = None                              # cache de otra tienda extra
     # Si el caché está vacío, lo LLENO igual que lo hace la pantalla de Despachos (que ya trae
     # todos los pedidos rápido). Sin esto, el seguimiento se iba a buscar de a uno a Shopify
     # y tardaba 15-20 minutos aunque el dato ya estuviera disponible.
     if not (_c and _c.get("orders")):
         try:
-            _despachos_orders_shopify(email)
+            _despachos_orders_shopify(email[:-2] if _extra else email, n2=_extra)
             _c = _DESP_CACHE.get(email)
         except Exception:
             _c = None
@@ -17871,7 +18026,7 @@ def _seg_mapa_orders_shopify(email, numeros) -> dict:
         # PASO 1-bis — SOLO SI QUEDO ALGUNO SIN UBICAR: recien ahi el scan pagina por pagina.
         # Es la red de seguridad para un pedido con el nombre raro que la busqueda no matchea.
         # Si la busqueda directa los encontro a todos (el caso normal), esto NO se ejecuta.
-        if set(gids) < faltan:
+        if set(gids) < faltan and not _extra:
             for _pag in range(12):                               # scan liviano: hasta 12 págs (720 recientes)
                 if _tsleep.time() > _TOPE:
                     break
@@ -17933,11 +18088,31 @@ def _seg_shop_tel(o):
     return ""
 
 
+def _seg_es2(p) -> bool:
+    """True si el pedido es de la tienda Shopify extra."""
+    return (p or {}).get("tienda") == "shopify2" or _es2(str((p or {}).get("num") or "").strip())
+
+
 def _seg_enviar_shopify(email, pedidos) -> dict:
     """Carga el tracking en Shopify + avisa al cliente (doble vía fulfillmentCreate /
     fulfillmentTrackingInfoUpdate). Versión SINCRÓNICA para lotes chicos (endpoint viejo): usa los
     mismos helpers que el job (/pf-despachos-seg-lanzar), con reintento ante 429/THROTTLED y la vía 2
     resuelta por GraphQL en lote (antes un GET REST por pedido: un 429 salía como falso fallo)."""
+    _p2 = [p for p in (pedidos or []) if isinstance(p, dict) and _seg_es2(p)]
+    if _p2 and not str(email).endswith("#2"):        # cada pedido se carga en SU tienda
+        _p1 = [p for p in (pedidos or []) if isinstance(p, dict) and not _seg_es2(p)]
+        r2 = _seg_enviar_shopify(str(email) + "#2", _p2)
+        if not _p1:
+            return r2
+        r1 = _seg_enviar_shopify(email, _p1)
+        out = dict(r1, ok=bool(r1.get("ok") and r2.get("ok")))
+        for k in ("enviados", "saltados", "fallaron", "ebook_cerrados"):
+            out[k] = int(r1.get(k) or 0) + int(r2.get(k) or 0)
+        for k in ("errores", "ebook_errores"):
+            out[k] = (list(r1.get(k) or []) + list(r2.get(k) or []))[:8]
+        if r1.get("msg") or r2.get("msg"):
+            out["msg"] = r1.get("msg") or r2.get("msg")
+        return out
     ctx = _sege_shop_ctx(email)
     if not ctx:
         return {"ok": False, "msg": "Shopify no conectado", "enviados": 0}
@@ -17991,6 +18166,7 @@ def _seg_tienda_auto(email, pedida="") -> str:
     Tiendanube y no matcheaba NINGUNO. Si viene pedida y está conectada, se respeta; si no,
     se elige sola la que haya."""
     t = (pedida or "").strip().lower()
+    t = "shopify" if t == "shopify2" else t
     hay_shop = bool((_shop_tokens().get(email) or {}).get("access_token"))
     _tn = _tn_tokens().get(email) or {}
     hay_tn = bool(_tn.get("access_token") and _tn.get("store_id"))
@@ -18027,7 +18203,7 @@ def _rc_nom_tokens(s) -> set:
     return {w for w in re.findall(r"[a-z]+", s) if len(w) >= 3}
 
 
-def _rc_cps_pdf(fp) -> dict:
+def _rc_cps_pdf(fp, suf=False) -> dict:
     """pedido -> CPs de 4 dígitos que figuran en su etiqueta ('PLOTTIER. CP 8316 - NEUQUEN').
     Es la SEGUNDA prueba del cruce con RedChat: RedChat guarda el nombre del que COMPRÓ y Andreani el
     del que RECIBE (caso real #13941 del 16-12: compró 'seba dreke', recibe 'ANDRÉS SALDAÑA'). Si el
@@ -18041,12 +18217,12 @@ def _rc_cps_pdf(fp) -> dict:
     try:
         for pg in doc:
             t = pg.get_text()
-            ped = (re.search(r"N[°ºo]?\s*Interno\s*:\s*#?\s*(\d+)", t) or re.search(r"\bId:\s*#?\s*(\d+)", t, re.I)
-                   or re.search(r"Venta:\s*#?\s*(\d+)", t, re.I) or re.search(r"P\s?E\s?D\s?I\s?D\s?O\s*#\s*(\d+)", t))
+            ped = (re.search(r"N[°ºo]?\s*Interno\s*:\s*#?\s*(\d+(?:-2(?!\d))?)", t) or re.search(r"\bId:\s*#?\s*(\d+(?:-2(?!\d))?)", t, re.I)
+                   or re.search(r"Venta:\s*#?\s*(\d+(?:-2(?!\d))?)", t, re.I) or re.search(r"P\s?E\s?D\s?I\s?D\s?O\s*#\s*(\d+(?:-2(?!\d))?)", t))
             if not ped:
                 continue
             for cp in re.findall(r"\bCP:?\s*[A-Z]?(\d{4})", t):
-                out.setdefault(ped.group(1), set()).add(cp)
+                out.setdefault(ped.group(1) if suf else ped.group(1).partition("-")[0], set()).add(cp)
     finally:
         doc.close()
     return out
@@ -18077,8 +18253,9 @@ def pf_despachos_rc_ocultar():
     tmp = tempfile.mktemp(suffix=".pdf")
     f.save(tmp)
     try:
-        items = _seg_leer_pdf(tmp)
-        cps = _rc_cps_pdf(tmp)
+        _suf = bool(_shop_extra(email, renovar=False))
+        items = _seg_leer_pdf(tmp, _suf)
+        cps = _rc_cps_pdf(tmp, _suf)
     except Exception as e:
         return jsonify({"ok": False, "msg": "No pude leer el PDF (%s: %s)" % (type(e).__name__, str(e)[:80])})
     finally:
@@ -18200,7 +18377,7 @@ def pf_despachos_seg_leer():
     tmp = tempfile.mktemp(suffix=".pdf")
     f.save(tmp)
     try:
-        items = _seg_leer_pdf(tmp)
+        items = _seg_leer_pdf(tmp, bool(_shop_extra(email, renovar=False)))
     except Exception as e:
         return jsonify({"ok": False, "msg": "no pude leer el PDF (%s)" % (str(e)[:80])})
     finally:
@@ -18263,10 +18440,46 @@ def _job_get(job):
         return None
 
 
+def _seg_nom_orden(o) -> str:
+    cu = (o or {}).get("customer") or {}
+    return " ".join([str((_D((o or {}).get("shipping_address"))).get("name") or ""),
+                     str(cu.get("first_name") or cu.get("name") or ""), str(cu.get("last_name") or "")])
+
+
+def _seg_repartir2(email, items, mapa, de) -> None:
+    """Con 2 tiendas Shopify las dos numeran desde #1001. Las etiquetas "1001-2" van a la extra. Las
+    que no lo dicen quedan en la principal, SALVO que el destinatario se parezca mas al pedido del
+    mismo numero de la extra: ahi pasan a ser "1001-2". Sin esto el seguimiento de un cliente de
+    una tienda se le cargaba al pedido viejo del mismo numero de la otra."""
+    dud = []
+    for it in items:
+        if _es2(it["pedido"]):
+            continue
+        a = _sku_tokens(it.get("dest"))
+        if a and _sku_parecido(it.get("dest"), _seg_nom_orden(mapa.get(it["pedido"]))) < len(a):
+            dud.append(it)
+    propios = [it["pedido"][:-2] for it in items if _es2(it["pedido"])]
+    m2 = _seg_mapa_orders_shopify(email + "#2", propios + [it["pedido"] for it in dud])
+    for it in items:
+        if _es2(it["pedido"]):
+            de[it["pedido"]] = "shopify2"            # aunque no aparezca: nunca cae en la principal
+            if it["pedido"][:-2] in m2:
+                mapa[it["pedido"]] = m2[it["pedido"][:-2]]
+    for it in dud:
+        n, o = it["pedido"], m2.get(it["pedido"])
+        if o and _sku_parecido(it.get("dest"), _seg_nom_orden(o)) > \
+                _sku_parecido(it.get("dest"), _seg_nom_orden(mapa.get(n))):
+            it["pedido"] = n + "-2"
+            mapa[n + "-2"] = o
+            de[n + "-2"] = "shopify2"
+
+
 def _seg_leer_run(job, items, email, tienda, store, hdr):
     """Corre en un hilo: matchea el PDF con la tienda y arma la lista. Guarda el resultado en _SEG_JOBS."""
     try:
-        nums = [it["pedido"] for it in items]
+        # 2 SHOPIFY: lo que dice "-2" es de la extra y se resuelve abajo, SOLO contra ella.
+        _hay2 = bool(_shop_extra(email))
+        nums = [it["pedido"] for it in items if not (_hay2 and _es2(it["pedido"]))]
         mapa = _seg_mapa_orders_shopify(email, nums) if tienda == "shopify" else _seg_mapa_orders(store, hdr, nums)
         # 10-12-2026 (Cristian): PDF MEZCLADO Shopify + TiendaNube. Lo que no esta en la tienda elegida
         # se busca en la OTRA (si esta conectada) y cada pedido queda marcado con SU tienda: el envio
@@ -18288,13 +18501,15 @@ def _seg_leer_run(job, items, email, tienda, store, hdr):
                         de[str(_n)] = _otra
             except Exception:
                 pass
+        if _hay2:
+            _seg_repartir2(email, items, mapa, de)
         wpp_env = _wa_seg_all().get(email, {})
         pedidos = []
         n_tn = n_wpp = n_ambos = n_falta = 0
         for it in items:
             o = mapa.get(it["pedido"]) or {}
             t_o = de.get(str(it["pedido"]), tienda)
-            if t_o == "shopify":
+            if t_o.startswith("shopify"):
                 cust = o.get("customer") or {}
                 _st = " ".join((s.get("title") or "") for s in (o.get("shipping_lines") or [])).lower()
                 nombre = (((cust.get("first_name") or "") + " " + (cust.get("last_name") or "")).strip()
@@ -18602,7 +18817,7 @@ def pf_despachos_seg_enviar():
     if not (email := _user_actual()):
         return jsonify({"ok": False}), 401
     pedidos = (request.get_json(silent=True) or {}).get("pedidos") or []
-    es_shop = any(p.get("tienda") == "shopify" for p in pedidos)   # ruteo por tienda: no mezcla
+    es_shop = any(str(p.get("tienda") or "").startswith("shopify") for p in pedidos)   # ruteo por tienda: no mezcla
     return jsonify(_seg_enviar_shopify(email, pedidos) if es_shop else _seg_enviar_tn(email, pedidos))
 
 
@@ -18625,7 +18840,7 @@ def pf_despachos_seg_todos():
     if not (email := _user_actual()):
         return jsonify({"ok": False}), 401
     pedidos = (request.get_json(silent=True) or {}).get("pedidos") or []
-    es_shop = any(p.get("tienda") == "shopify" for p in pedidos)
+    es_shop = any(str(p.get("tienda") or "").startswith("shopify") for p in pedidos)
     rtn = _seg_enviar_shopify(email, pedidos) if es_shop else _seg_enviar_tn(email, pedidos)
     rwpp = _seg_enviar_wpp(email, pedidos)
     return jsonify({"ok": True, "tn": rtn, "wpp": rwpp})
@@ -19267,6 +19482,8 @@ _SEGE_WA_LIMITE = (4, 80007, 130429)        # límites de Meta → esperar y rei
 
 def _sege_wpp_plantilla(c, p):
     num = str(p.get("num"))
+    if p.get("tienda") == "shopify2" and _es2(num):
+        num = num[:-2]                # el cliente conoce su pedido como #1001, no 1001-2
     n = ((p.get("nombre") or "cliente").split() or ["cliente"])[0]
     link = p.get("url") or ""
     u = int(p.get("unidades") or 0)
@@ -19841,7 +20058,7 @@ def _sege_run(job, token) -> None:
         pedidos = st.get("pedidos") or []
         es_shop = tienda == "shopify"
         # PDF mezclado (10-12): la tienda va POR PEDIDO; los viejos sin el dato usan la del job.
-        _es_sh = lambda p: ((p.get("tienda") or tienda) == "shopify")
+        _es_sh = lambda p: (p.get("tienda") or tienda).startswith("shopify")
         log = _sege_log_leer(job)
         canales = (["tienda"] if canal in ("tn", "todos") else []) + (["wpp"] if canal in ("wpp", "todos") else [])
         perdido = {"v": False}
@@ -19945,6 +20162,29 @@ def _sege_run(job, token) -> None:
                     return
                 raise
 
+        def _tienda_shopify(clave, sh_items, sh_ya):
+            """Carga los seguimientos en UNA tienda Shopify. False = hay que soltar el job."""
+            ctx = _sege_shop_ctx(clave)
+            if not ctx:
+                for p in sh_items:
+                    _res("tienda", p["num"], "fail", "Shopify no conectado")
+                return True
+            for i in range(0, len(sh_items), 25):          # de a 25: 1 consulta + 25 envíos en paralelo
+                if perdido["v"] or apagado["v"]:
+                    return False
+                trozo = sh_items[i:i + 25]
+                info = _sege_shop_lote(ctx, trozo)
+                _correr("tienda", trozo, lambda p, info=info: _sege_shop_uno(ctx, p, info.get(str(p.get("order_id"))), _al_ebook), 6)
+            if sh_ya:
+                # tracking ya cargado: sólo falta cerrar el FO digital (ebook). Secundario e
+                # idempotente: no reclama ni anota en el log del seguimiento.
+                try:
+                    _sege_shop_ebooks_de(ctx, sh_ya, _al_ebook, seguir=lambda: not (
+                        perdido["v"] or apagado["v"] or job in _SEGE_PARAR or _sege_apagando()))
+                except Exception as e:
+                    _al_ebook({"num": ""}, 0, [_sege_err(e)])
+            return True
+
         def _canal_tienda():
             items = trabajos.get("tienda") or []
             ya = [p for p in items if p.get("tn")]
@@ -19955,26 +20195,11 @@ def _sege_run(job, token) -> None:
             sh_items = [p for p in items if _es_sh(p)]
             tn_items = [p for p in items if not _es_sh(p)]
             sh_ya = [p for p in ya if _es_sh(p)]
-            if sh_items or sh_ya:
-                ctx = _sege_shop_ctx(email)
-                if not ctx:
-                    for p in sh_items:
-                        _res("tienda", p["num"], "fail", "Shopify no conectado")
-                else:
-                    for i in range(0, len(sh_items), 25):          # de a 25: 1 consulta + 25 envíos en paralelo
-                        if perdido["v"] or apagado["v"]:
-                            return
-                        trozo = sh_items[i:i + 25]
-                        info = _sege_shop_lote(ctx, trozo)
-                        _correr("tienda", trozo, lambda p, info=info: _sege_shop_uno(ctx, p, info.get(str(p.get("order_id"))), _al_ebook), 6)
-                    if sh_ya:
-                        # tracking ya cargado: sólo falta cerrar el FO digital (ebook). Secundario e
-                        # idempotente: no reclama ni anota en el log del seguimiento.
-                        try:
-                            _sege_shop_ebooks_de(ctx, sh_ya, _al_ebook, seguir=lambda: not (
-                                perdido["v"] or apagado["v"] or job in _SEGE_PARAR or _sege_apagando()))
-                        except Exception as e:
-                            _al_ebook({"num": ""}, 0, [_sege_err(e)])
+            # 2 Shopify (30-12): cada pedido se carga con el token de SU tienda.
+            for _cl, _q in ((email, lambda p: not _seg_es2(p)), (email + "#2", _seg_es2)):
+                _it, _ya = [p for p in sh_items if _q(p)], [p for p in sh_ya if _q(p)]
+                if (_it or _ya) and not _tienda_shopify(_cl, _it, _ya):
+                    return
             if tn_items:
                 if perdido["v"] or apagado["v"]:
                     return
@@ -20205,12 +20430,17 @@ def pf_despachos_seg_lanzar():
                 vistos.add(p["num"]); lote.append(p)
         if not lote:
             return jsonify({"ok": False, "msg": "no hay pedidos para enviar"})
-        tienda = "shopify" if any(p.get("tienda") == "shopify" for p in lote) else "tn"
+        for p in lote:                           # el "-2" manda: nunca se carga en la otra tienda
+            if _es2(p["num"]) and _shop_extra(email, renovar=False):
+                p["tienda"] = "shopify2"
+        tienda = "shopify" if any(p.get("tienda").startswith("shopify") for p in lote) else "tn"
         # PDF mezclado (10-12): cada pedido trae SU tienda → se chequean las dos si hay de las dos.
-        _ts_lote = {("shopify" if (p.get("tienda") or tienda) == "shopify" else "tn") for p in lote}
+        _ts_lote = {((p.get("tienda") or tienda) if (p.get("tienda") or tienda).startswith("shopify") else "tn") for p in lote}
         if canal in ("tn", "todos"):
             if "shopify" in _ts_lote and not _seg_shop_conn(email)[0]:
                 return jsonify({"ok": False, "msg": "Shopify no está conectado (Integraciones)"})
+            if "shopify2" in _ts_lote and not _seg_shop_conn(email + "#2")[0]:
+                return jsonify({"ok": False, "msg": "La segunda tienda Shopify no está conectada (Integraciones)"})
             if "tn" in _ts_lote and not (_seg_tn_store(email) or (None, None))[0]:
                 return jsonify({"ok": False, "msg": "TiendaNube no está conectada (Integraciones)"})
         if canal in ("wpp", "todos"):
@@ -31646,7 +31876,15 @@ def pf_productos():
     costos = (_costos().get(email) or {})
     skus_guardados = _skus_map(email)
     productos = list(prod_tn) + list(prod_ml)
-    for shop_i, token_i in [(shop, token)] + [(x["shop"], x["access_token"]) for x in _shop_extra(email)]:
+    _ex = _shop_extra(email)
+    grupos = []                       # con 2+ tiendas: cada una en su seccion, sin mezclar
+    if _ex:
+        grupos = [{"id": "shopify", "nombre": _shop_nombre(tk)}, {"id": "shopify2", "nombre": _shop_nombre(_ex[0])}]
+    for x in prod_tn:
+        x["tienda"] = "tn"
+    for x in prod_ml:
+        x["tienda"] = "meli"
+    for shop_i, token_i in [(shop, token)] + [(x["shop"], x["access_token"]) for x in _ex]:
         try:
             r = requests.get("https://%s/admin/api/2026-07/products.json" % shop_i,
                              headers={"X-Shopify-Access-Token": token_i},
@@ -31664,7 +31902,8 @@ def pf_productos():
                         cfg = {"tipo": "unitario", "base": "", "map": {}}         # default: por cantidad
                     _fila = {
                         "id": pid,
-                        "nombre": (p.get("title") or "") + ("" if shop_i == shop else " (%s)" % shop_i.split(".")[0]),
+                        "nombre": p.get("title") or "",
+                        "tienda": "shopify" if shop_i == shop else "shopify2",
                         "sku_tipo": cfg["tipo"], "sku_base": cfg["base"], "sku_map": cfg.get("map") or {},
                         "sku_ej": _sku_calc(guardado or cfg, 2),        # ejemplo con 2 unidades para mostrar
                         "precio": float(v.get("price") or 0),
@@ -31690,7 +31929,11 @@ def pf_productos():
             pass
     sin = sum(1 for x in productos if not x.get("costo"))
     tienda = "Shopify + Tiendanube" if prod_tn else "Shopify"
-    return jsonify({"ok": True, "tienda": tienda, "shop": shop, "productos": productos, "sin_costo": sin})
+    if grupos:
+        grupos += [g for g in ({"id": "tn", "nombre": "Tiendanube"}, {"id": "meli", "nombre": "MercadoLibre"})
+                   if any(x.get("tienda") == g["id"] for x in productos)]
+    return jsonify({"ok": True, "tienda": tienda, "shop": shop, "productos": productos, "sin_costo": sin,
+                    "grupos": grupos})
 
 
 @app.post("/pf-guardar-costo")
@@ -43211,7 +43454,9 @@ def _flex_datos_orden(email, num) -> dict:
     la etiqueta sale igual, solo sin esas dos filas."""
     try:
         _desp_cache_load()
-        c = _DESP_CACHE.get(email) or {}
+        _dos = _es2(num)
+        c = _DESP_CACHE.get(email + "#2" if _dos else email) or {}
+        num = str(num)[:-2] if _dos else num
         for o in (c.get("orders") or []):
             if str(o.get("order_number") or "").strip() == str(num):
                 _skus = _skus_map(email)
@@ -43385,6 +43630,7 @@ def flex_avisar():
         tel = _seg_shop_tel(o) or e.get("tel") or ""
         pedidos.append({
             "num": e["num"], "nombre": e.get("nombre") or "", "track": e["cod"],
+            "tienda": "shopify2" if _es2(e["num"]) else "shopify",
             "url": _flex_url(e["cod"]), "carrier": "rpflex",
             "wa_id": _seg_e164(tel) if tel else "",
             "unidades": e.get("unidades") or 0, "order_id": o.get("id"),
