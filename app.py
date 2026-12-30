@@ -416,7 +416,8 @@ def _shop_extra_editar(clave, data) -> None:
 
 
 def _shop_extra_primer_pedido(shop, token) -> str:
-    """Dia del primer pedido de la tienda: desde ahi se recalculan los dias ya cerrados."""
+    """Dia del primer pedido de la tienda: desde ahi se recalculan los dias ya cerrados.
+    "" = Shopify no dejo leer los pedidos (no se sabe: se vuelve a preguntar despues)."""
     try:
         r = requests.get("https://%s/admin/api/2026-07/orders.json" % shop,
                          headers={"X-Shopify-Access-Token": token},
@@ -424,10 +425,33 @@ def _shop_extra_primer_pedido(shop, token) -> str:
                                  "fields": "id,created_at"}, timeout=20)
         o = (r.json().get("orders") or []) if r.status_code == 200 else []
         if o:
-            return _dia_ar(o[0].get("created_at")) or _hoy()
+            return _dia_ar(o[0].get("created_at")) or ""
     except Exception:
         pass
-    return _hoy()
+    return ""
+
+
+_SHOP_DESDE_TRY = {}     # {clave: ts} no preguntar mas de 1 vez por minuto
+
+
+def _shop_extra_desde(tk) -> dict:
+    """Si al conectar Shopify no dejo leer los pedidos (falta "datos protegidos de clientes"), el
+    dia de arranque quedo sin saberse. Apenas deja, se guarda el real: cambia la clave de esos dias
+    (_pf_dia_clave) y se recalculan solos con las ventas de la tienda extra adentro."""
+    if tk.get("desde_ok"):
+        return tk
+    clave = "%s#%s" % (tk.get("email"), tk.get("shop"))
+    if _time.time() - _SHOP_DESDE_TRY.get(clave, 0) < 60:
+        return tk
+    _SHOP_DESDE_TRY[clave] = _time.time()
+    d0 = _shop_extra_primer_pedido(tk["shop"], tk["access_token"])
+    if d0:
+        act = _shop_extra_raw().get(clave)
+        if act:                              # el registro de disco: otro worker pudo renovar el token
+            act["desde"], act["desde_ok"] = d0, True
+            _shop_extra_editar(clave, act)
+        tk = dict(tk, desde=d0, desde_ok=True)
+    return tk
 
 
 def _shop_extra_orders(email, desde, hasta) -> list:
@@ -436,6 +460,7 @@ def _shop_extra_orders(email, desde, hasta) -> list:
     el canal (el dia no se graba como completo) y NO se pierde lo de la principal."""
     out = []
     for i, tk in enumerate(_shop_extra(email), 2):
+        tk = _shop_extra_desde(tk)
         d0 = str(tk.get("desde") or "")[:10]
         if d0 and str(hasta)[:10] < d0:
             continue
@@ -11506,7 +11531,9 @@ def _despachos_orders_shopify(email, desde=None, hasta=None, refresh=False, dead
             except Exception as _e2:
                 _completo = False
                 if n2:
-                    _DESP2_FALLO[email] = "%s: %s" % (type(_e2).__name__, str(_e2)[:80])
+                    _DESP2_FALLO[email] = ('en dev.shopify.com, Configuración de la app, falta habilitar "Acceso a '
+                                           'datos protegidos de clientes"' if "HTTP 403" in str(_e2) else
+                                           "%s: %s" % (type(_e2).__name__, str(_e2)[:80]))
                 if _c and _c.get("orders") is not None:
                     orders = _c["orders"]                        # si Shopify falla, uso el último caché
                 else:
@@ -36258,6 +36285,8 @@ def shopify_callback():
             return (err, 400)
         tok["email"] = email
         tok["desde"] = _shop_extra_primer_pedido(shop, tok["access_token"])
+        tok["desde_ok"] = bool(tok["desde"])
+        tok["desde"] = tok["desde"] or _hoy()
         _shop_extra_editar("%s#%s" % (email, shop), tok)
     else:
         _shop_save_token(email, tok)      # token guardado BAJO EL EMAIL → cada uno ve solo lo suyo
