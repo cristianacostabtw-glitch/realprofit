@@ -8102,10 +8102,16 @@ def _recl_yo():
 
 def _recl_req(metodo, url, tok, **kw):
     """(json|None, http, error legible)."""
-    try:
-        r = requests.request(metodo, url, headers={"Authorization": "Bearer " + tok}, timeout=20, **kw)
-    except Exception as e:
-        return None, 0, "No respondió Mercado Pago (%s)" % type(e).__name__
+    for i in range(6):
+        try:
+            r = requests.request(metodo, url, headers={"Authorization": "Bearer " + tok}, timeout=20, **kw)
+        except Exception as e:
+            return None, 0, "No respondió Mercado Pago (%s)" % type(e).__name__
+        if r.status_code != 429 or i == 5:      # 429 = rechazado sin procesar: repetirlo no duplica
+            break
+        _time.sleep(min(8.0, 0.8 * 2 ** i) + _secrets.randbelow(500) / 1000.0)
+    if r.status_code == 429:
+        return None, 429, "Mercado Pago está limitando las consultas. No se cargó nada: esperá un minuto y probá de nuevo."
     try:
         j = r.json() if r.content else None
     except Exception:
@@ -8162,11 +8168,19 @@ def _recl_ordenes(email, refs):
     return out
 
 
-def _recl_uno(c, cta, tok):
+def _recl_uno(c, cta, tok, viejo=None, fresco=False, hecho_ts=0.0):
     """Un reclamo con sus mensajes, envíos cargados y pago. Corre en hilo: no usa el request."""
     cid = str(c.get("id"))
-    ev, _h1, e1 = _recl_req("GET", _RECL_ML + cid + "/evidences", tok)
-    ms, _h2, e2 = _recl_req("GET", _RECL_ML + cid + "/messages", tok)
+    viejo = viejo or {}
+    lei = float(viejo.get("leido") or 0)
+    # sin cambios desde la última lectura: no se vuelve a pedir (Mercado Pago corta con 429)
+    igual = (not fresco and viejo.get("upd") and viejo.get("upd") == c.get("last_updated")
+             and not viejo.get("falla") and lei > hecho_ts and _time.time() - lei < 900)
+    ev = ms = None
+    e1 = e2 = ""
+    if not igual:
+        ev, _h1, e1 = _recl_req("GET", _RECL_ML + cid + "/evidences", tok)
+        ms, _h2, e2 = _recl_req("GET", _RECL_ML + cid + "/messages", tok)
     yo = next((p for p in (c.get("players") or []) if p.get("role") == "respondent"), {})
     acts = yo.get("available_actions") or []
     vtos = sorted(a["due_date"] for a in acts if a.get("due_date"))
@@ -8175,7 +8189,7 @@ def _recl_uno(c, cta, tok):
           "creado": c.get("date_created"), "etapa": c.get("stage") or "",
           "motivo": _RECL_MOTIVOS.get(c.get("reason_id")) or "Reclamo %s" % (c.get("reason_id") or ""),
           "vence": vtos[0] if vtos else None, "acts": [a.get("action") for a in acts],
-          "falla": e1 or e2 or "",
+          "falla": e1 or e2 or "", "upd": c.get("last_updated"), "leido": lei if igual else _time.time(),
           "envios": [{"tr": str(x.get("tracking_number") or ""), "correo": x.get("shipping_company_name") or "",
                       "fecha": str(x.get("date_shipped") or "")[:10], "aviso": str(x.get("handling_date") or "")[:10]}
                      for x in (ev if isinstance(ev, list) else [])],
@@ -8183,7 +8197,13 @@ def _recl_uno(c, cta, tok):
                            "f": m.get("message_date") or m.get("date_created"),
                            "adj": len(m.get("attachments") or [])}
                           for m in (ms if isinstance(ms, list) else [])), key=lambda m: _recl_ts(m["f"]))}
-    if it["tipo"] == "payment":
+    if (igual or e1) and "envios" in viejo:
+        it["envios"] = viejo["envios"]
+    if (igual or e2) and "msgs" in viejo:
+        it["msgs"] = viejo["msgs"]
+    if viejo.get("monto") is not None:           # la venta no cambia: se lee una sola vez
+        it.update({k: viejo[k] for k in ("ref", "monto", "compro", "pedido", "nombre") if k in viejo})
+    elif it["tipo"] == "payment":
         p, _h3, _e3 = _recl_req("GET", "https://api.mercadopago.com/v1/payments/" + it["venta"], tok)
         if isinstance(p, dict) and not _e3:
             pa = p.get("payer") or {}
@@ -8220,7 +8240,7 @@ def _recl_estado(it, h, ahora):
     return "p" if (del_otro or not ult) else "c"
 
 
-def _recl_armar(email):
+def _recl_armar(email, fresco=False):
     from concurrent.futures import ThreadPoolExecutor as _TPErc
     tareas, errores, cuentas, leidas = [], [], [], set()
     for cta in (_meli_cuentas(email) or []):
@@ -8239,8 +8259,12 @@ def _recl_armar(email):
             off += 50
         if todo_ok:
             leidas.add(str(cta.get("user_id")))
-    with _TPErc(max_workers=6) as ex:
-        items = list(ex.map(lambda t: _recl_uno(*t), tareas))
+    vj = {i["id"]: i for i in ((_recl_leer(_RECL_CACHE).get(email) or {}).get("items") or [])}
+    hs = (_recl_leer(_RECL_ST).get(email) or {}).get("hechos") or {}
+    with _TPErc(max_workers=3) as ex:
+        items = list(ex.map(lambda t: _recl_uno(
+            *t, viejo=vj.get(str(t[0].get("id"))), fresco=fresco,
+            hecho_ts=float((hs.get(str(t[0].get("id"))) or {}).get("ts") or 0)), tareas))
     ords = _recl_ordenes(email, [i.get("ref") for i in items])
     for i in items:
         o = ords.get(i.get("ref") or "")
@@ -8287,7 +8311,7 @@ def pf_reclamos():
     ahora = _time.time()
     if request.args.get("fresco") or ahora - float(d.get("ts") or 0) > 90:
         try:
-            d = _recl_armar(yo)
+            d = _recl_armar(yo, bool(request.args.get("fresco")))
             _recl_cache_guardar(yo, d)
         except Exception as e:
             return jsonify({"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}), 502
@@ -8472,7 +8496,7 @@ function dd(r){if(!r.vence)return 99;if(new Date(r.vence)<Date.now())return -1;r
 function vt(r){var n=dd(r);return n==99?(r.responder?'Sin responder':'Sin plazo'):n<0?'Vencido':n==0?'Vence hoy '+hora(r.vence):n==1?'Vence mañana '+hora(r.vence):'Vence '+corta(r.vence)}
 function pend(r){return r.estado!='c'}
 function puede(r,a){return (r.acts||[]).indexOf(a)>=0}
-var P={ur:function(r){return pend(r)&&dd(r)<2},sin:function(r){return pend(r)&&r.responder},li:function(r){return pend(r)&&r.tr&&puede(r,'add_shipping_evidence')}};
+var P={ur:function(r){return pend(r)&&dd(r)<2},sin:function(r){return pend(r)&&r.responder},li:function(r){return pend(r)&&r.tr&&r.tr.length>9&&puede(r,'add_shipping_evidence')}};
 function tit(r){return r.orden||('Venta '+r.venta)}
 function sel(){return R.filter(function(r){return r.id==S})[0]}
 function cta(r){var c=CC[r.cta]||'#93a3b8';return '<span class="ct" style="color:'+c+';border-color:'+c+'55"><i style="background:'+c+'"></i>'+(r.tipo=='payment'?'Mercado Pago':'Mercado Libre')+' · '+esc(r.cuenta)+'</span>'}
