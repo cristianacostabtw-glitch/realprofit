@@ -5712,6 +5712,21 @@ _SOLO_DASH = r"""
     <div id="rpa-cjcant" class="row" style="align-items:flex-end">
      <div><span class="lb" id="rpa-cantlb">Cantidad de conjuntos</span><div class="step"><button class="b" onclick="rpaConj(-1)">&ndash;</button><b id="rpa-nconj">1</b><button class="b" onclick="rpaConj(1)">+</button></div></div>
      <div><span class="lb">Ads por conjunto</span><div style="background:#0a1322;border:1px solid #22324a;border-radius:10px;padding:11px 13px;font-size:13.5px;color:#8fb3e0;font-weight:700">= tus <span id="rpa-adsx">0</span> videos</div></div></div>
+    <div id="rpa-paiswrap" style="margin-top:15px;border-top:1px solid #1a2436;padding-top:14px">
+     <span class="lb">Pa&iacute;ses <span id="rpa-paisn" style="color:#5b6678;font-weight:500;text-transform:none;letter-spacing:0"></span></span>
+     <div id="rpa-paischips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;max-height:120px;overflow:auto"></div>
+     <div style="display:flex;flex-wrap:wrap;gap:7px;margin-bottom:10px">
+      <button type="button" onclick="rpaPaisSet('ar')" style="background:#16233a;border:1px solid #2f4a6b;color:#8fbdf5;border-radius:9px;padding:7px 12px;font-size:12px;font-weight:700;cursor:pointer">Solo Argentina</button>
+      <button type="button" onclick="rpaPaisSet('latam')" style="background:#16233a;border:1px solid #2f4a6b;color:#8fbdf5;border-radius:9px;padding:7px 12px;font-size:12px;font-weight:700;cursor:pointer">Latam en espa&ntilde;ol</button>
+      <button type="button" onclick="rpaPaisSet('hisp')" style="background:#16233a;border:1px solid #2f4a6b;color:#8fbdf5;border-radius:9px;padding:7px 12px;font-size:12px;font-weight:700;cursor:pointer">Latam + Espa&ntilde;a</button>
+      <button type="button" onclick="rpaPaisSet('todos')" style="background:#16233a;border:1px solid #2f4a6b;color:#8fbdf5;border-radius:9px;padding:7px 12px;font-size:12px;font-weight:700;cursor:pointer">Todos los pa&iacute;ses</button>
+      <button type="button" onclick="rpaPaisSet('nada')" style="background:#16233a;border:1px solid #2f4a6b;color:#8fbdf5;border-radius:9px;padding:7px 12px;font-size:12px;font-weight:700;cursor:pointer">Borrar</button>
+      <span id="rpa-paisher"><button type="button" onclick="rpaPaisSet('igual')" style="background:#16233a;border:1px solid #2f4a6b;color:#8fbdf5;border-radius:9px;padding:7px 12px;font-size:12px;font-weight:700;cursor:pointer">Los del conjunto copiado</button></span>
+     </div>
+     <input class="in" id="rpa-paisq" placeholder="Buscar pa&iacute;s&hellip;" autocomplete="off" oninput="rpaPaisLista()">
+     <div id="rpa-paislista" style="max-height:210px;overflow:auto;margin-top:8px;border:1px solid #22324a;border-radius:10px;background:#0a1322"></div>
+     <div class="hint">Todos los pa&iacute;ses elegidos van juntos en cada conjunto.</div>
+    </div>
     <label class="sw" id="rpa-repwrap" onclick="rpaRep()" style="margin-top:13px"><span class="tk" id="rpa-reptk"><i></i></span><span style="font-size:13.5px;font-weight:700">Repartir videos entre conjuntos <span style="color:#5b6678;font-weight:500;text-transform:none;letter-spacing:0">(por orden: los primeros al 1&ordm;, y as&iacute;)</span></span></label>
     <div class="hint" id="rpa-cjhint">Cada conjunto lleva 1 anuncio por video.</div>
    </div>
@@ -5732,6 +5747,7 @@ _SOLO_DASH = r"""
    <div class="rl"><span class="k">Campa&ntilde;a</span><span class="v" id="rpa-rcmp">&mdash;</span></div>
    <div class="rl"><span class="k">Tipo</span><span class="v" id="rpa-rtipo">CBO $35</span></div>
    <div class="rl"><span class="k">Conjuntos</span><span class="v" id="rpa-rconj">1</span></div>
+   <div class="rl"><span class="k">Pa&iacute;ses</span><span class="v" id="rpa-rpais">Argentina</span></div>
    <div class="rl"><span class="k">Videos</span><span class="v" id="rpa-rvids">0</span></div>
    <div class="rl"><span class="k">Estado</span><span class="v" id="rpa-rest">Programada</span></div>
    <div style="text-align:center;margin:13px 0 2px;padding:13px;background:rgba(124,58,237,.1);border:1px solid #3b2a6b;border-radius:12px"><div style="font-size:31px;font-weight:800;color:#c4b5fd;line-height:1" id="rpa-rads">0</div><div style="font-size:11px;color:#8a7fb5;font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-top:3px">anuncios en total</div></div>
@@ -5755,6 +5771,7 @@ _SOLO_DASH = r"""
   window.MONEDA='';
   fetch('/pf-ads-cuentas').then(function(r){return r.json();}).then(function(j){
    var cs=(j&&j.cuentas)||[]; window._ADSCTAS=cs;
+   if(j&&j.paises&&j.paises.length){PLISTA=j.paises;} rpaPaisLista(); rpaPais();
    // Agrupadas por PORTFOLIO. Las que el token no puede usar se muestran igual, apagadas y
    // con el motivo: antes simplemente no aparecian y no habia forma de saber por que.
    // OJO: en ESTE script `esc` no es una funcion, es una variable booleana (var esc=(m=='escala')).
@@ -6028,7 +6045,7 @@ _SOLO_DASH = r"""
   if(ex) $('rpa-cjnom').style.display=(CJ=='usar'||ESTR!='minimo')?'none':'block'; };   // con puja, el conjunto se llama como su puja
  window.rpaCjSel=function(){ var c=CMPS.filter(function(x){return x.id==$('rpa-cmp').value;})[0];
   var x=CJS.filter(function(k){return k.id==$('rpa-cjsel').value;})[0];
-  if(CMP=='exist'&&CJ=='dup'&&c&&!c.cbo&&x&&x.puja&&x.puja!=ESTR) rpaEstr(x.puja); };
+  if(CMP=='exist'&&CJ=='dup'&&c&&!c.cbo&&x&&x.puja&&x.puja!=ESTR) rpaEstr(x.puja); rpaPais(); };
  window.rpaEscalaCalc=function(){
   var ps=rpaPujas(), nc=rpaNConj(), conPuja=_conPuja(), usar=(CMP=='exist'&&CJ=='usar'), mon=MONEDA?(' '+MONEDA):'';
   var creat=(MODO=='escala')?rpaPostIds().length:VIDS;        // de donde salen los anuncios
@@ -6185,7 +6202,7 @@ _SOLO_DASH = r"""
  };
  function schedTxt(){var f=$('rpa-fecha').value,h=$('rpa-hora').value||'05:00';if(!f)return h;var p=f.split('-');return p[2]+'/'+p[1]+' '+h;}
  function _fechaCamp(){var f=($('rpa-fecha')||{}).value;if(f){var q=f.split('-');return parseInt(q[2],10)+'-'+parseInt(q[1],10);}var d=new Date();d.setDate(d.getDate()+1);return d.getDate()+'-'+(d.getMonth()+1);}
- window.rpaCalc=function(){var p=$('rpa-presup').value||'35',ang=$('rpa-ang').value||'VARIOS';
+ window.rpaCalc=function(){if(window.rpaPais)rpaPais();var p=$('rpa-presup').value||'35',ang=$('rpa-ang').value||'VARIOS';
   var cmpName=CMP=='nueva'?(_fechaCamp()+' '+ang):((CMPS.find(function(c){return c.id==$('rpa-cmp').value;})||{}).name||'(existente)');
   $('rpa-rcmp').textContent=cmpName;
   var _mn=MONEDA?(' '+MONEDA):'';   // el resumen es lo ultimo que se mira antes de lanzar: sin la moneda, 50000 puede ser pesos o dolares
@@ -6280,7 +6297,40 @@ _SOLO_DASH = r"""
   c.firstChild.textContent=titulo; w.insertBefore(c,w.firstChild);
   return {bar:c.children[1].firstChild,msg:c.children[2]};
  }
+ // ── PAISES ── arranca en Argentina. Al copiar un conjunto usa los de ese conjunto, salvo que elijas otros.
+ var PAISES=['AR'],PAIS_TOC=false,PAIS_H=null,PLISTA=[['AR','Argentina','']];
+ var P_LATAM=['AR','BO','CL','CO','CR','DO','EC','GT','HN','MX','NI','PA','PE','PR','PY','SV','UY','VE'];
+ function _pHereda(){return CMP=='exist'&&CJ=='dup'&&!!(($('rpa-cjsel')||{}).value)&&!PAIS_TOC;}
+ function _pUsar(){return CMP=='exist'&&CJ=='usar';}
+ function _pNom(k){var x=PLISTA.filter(function(p){return p[0]==k;})[0];return x?x[1]:k;}
+ function _pSin(t){return String(t||'').normalize('NFD').replace(/[^a-zA-Z ]/g,'').toLowerCase();}
+ function rpaPaisesEnvio(){return (_pUsar()||_pHereda())?null:PAISES.slice();}
+ window.rpaPais=function(){
+  var w=$('rpa-paiswrap');if(!w)return;var h=_pHereda(),u=_pUsar();
+  if(h!==PAIS_H){PAIS_H=h;rpaPaisLista();}
+  w.style.display=u?'none':'block';
+  $('rpa-paisher').style.display=(CMP=='exist'&&CJ=='dup'&&($('rpa-cjsel')||{}).value)?'':'none';
+  $('rpa-paisn').textContent=h?'los mismos del conjunto que copiás':(PAISES.length+(PAISES.length==1?' elegido':' elegidos'));
+  $('rpa-paischips').innerHTML=h?'':PAISES.map(function(k){return '<span onclick="rpaPaisTog(&quot;'+k+'&quot;)" style="cursor:pointer;background:#137fec;color:#fff;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700">'+_pNom(k)+' &times;</span>';}).join('');
+  var r=$('rpa-rpais');if(r)r.textContent=(u||h)?'Los del conjunto':(!PAISES.length?'Elegí al menos uno':(PAISES.length<=3?PAISES.map(_pNom).join(', '):PAISES.length+' países'));
+  if(r)r.style.color=(!u&&!h&&!PAISES.length)?'#fb7185':'';
+ };
+ window.rpaPaisLista=function(){
+  var q=_pSin($('rpa-paisq').value),h=_pHereda();
+  var f=PLISTA.filter(function(p){return !q||_pSin(p[1]).indexOf(q)>=0||p[0].toLowerCase()==q;});
+  $('rpa-paislista').innerHTML=f.map(function(p){var on=!h&&PAISES.indexOf(p[0])>=0;
+   return '<div '+(p[2]?'':'onclick="rpaPaisTog(&quot;'+p[0]+'&quot;)"')+' style="display:flex;gap:10px;align-items:center;padding:8px 12px;font-size:13px;border-bottom:1px solid #14203a;'+(p[2]?'color:#5b6678':'cursor:pointer;color:'+(on?'#fff':'#c3cede'))+'"><span style="flex:none;width:16px;height:16px;border-radius:5px;border:1px solid #2f4a6b;background:'+(on?'#137fec':'transparent')+';color:#fff;font-size:11px;line-height:15px;text-align:center">'+(on?'✓':'')+'</span>'+p[1]+(p[2]?'<span style="font-size:11px">('+p[2]+')</span>':'')+'</div>';
+  }).join('')||'<div style="padding:10px 12px;color:#5b6678;font-size:12.5px">No hay ningún país con ese nombre.</div>';
+ };
+ window.rpaPaisTog=function(k){
+  if(_pHereda()){PAISES=[k];}else{var i=PAISES.indexOf(k);if(i>=0)PAISES.splice(i,1);else PAISES.push(k);}
+  PAIS_TOC=true;var l=$('rpa-paislista'),y=l.scrollTop;rpaPaisLista();l.scrollTop=y;rpaCalc();};
+ window.rpaPaisSet=function(q){
+  PAIS_TOC=(q!='igual');
+  PAISES=(q=='nada')?[]:(q=='latam')?P_LATAM.slice():(q=='hisp')?P_LATAM.concat(['ES']):(q=='todos')?PLISTA.filter(function(p){return !p[2];}).map(function(p){return p[0];}):['AR'];
+  rpaPaisLista();rpaCalc();};
  window.rpaLanzar=function(){
+  if(!_pUsar()&&!_pHereda()&&!PAISES.length){alert('Elegí al menos un país.');return;}
   if(MODO=='escala'){ if(!rpaPostIds().length){alert('Pegá al menos una publicación (post ID) para escalar.');return;} }
   else if(VIDS<1){alert('Primero cargá tus videos (Drive o Mis archivos).');return;}
   if(_conPuja()&&!rpaPujas().length){alert('Elegiste '+(ESTR=='costcap'?'objetivo de costo por resultado':'límite de puja')+': agregá al menos una puja.');return;}
@@ -6289,7 +6339,7 @@ _SOLO_DASH = r"""
    modo_conjunto:CMP=='exist'?CJ:'nuevo',adset_src_id:$('rpa-cjsel').value,presup_conjunto:(($('rpa-cjpresup')||{}).value||''),camp_cbo:(function(){var c=CMPS.filter(function(x){return x.id==$('rpa-cmp').value;})[0];return c?(c.cbo?1:0):0;})(),conjunto_nombre:$('rpa-cjnombre').value,conjuntos:rpaNConj(),repartir:(REPARTIR&&NCONJ>1&&CMP=='nueva'&&MODO!='escala'),reparto_map:RMAP,
    modo:MODO,posts:rpaPostIds(),estrategia:(_conPuja()?ESTR:'minimo'),pujas:rpaPujas(),
    titulo:$('rpa-titulo').value,subtitulo:$('rpa-sub').value,copy:$('rpa-copy').value,url:$('rpa-url').value,
-   estado:EST,fecha:$('rpa-fecha').value,hora:$('rpa-hora').value};
+   estado:EST,fecha:$('rpa-fecha').value,hora:$('rpa-hora').value,paises:rpaPaisesEnvio()};
   // MULTI-CUENTA: mando la lista y el presupuesto de CADA una (cada cuenta tiene su moneda).
   var _ks=rpaCuentasElegidas();
   if(_ks.length>1){
@@ -24425,8 +24475,100 @@ def _ads_camp_payload(nombre, cbo, presup, status, budget_sharing=False, estrate
     return p
 
 
+# ── PAISES (29-12, Cristian: "dejame segmentar por pais, voy a subir unos ebooks para otros paises").
+# Lista oficial de Meta (search type=adgeolocation, es_LA). Las reglas de abajo se sacaron probando
+# cada pais contra Meta con execution_options=validate_only (no crea nada).
+_ADS_PAISES = dict(x.split(":", 1) for x in (
+    "AF:Afganistán|AL:Albania|DE:Alemania|AD:Andorra|AO:Angola|AI:Anguila|AQ:Antártida|AG:Antigua|AN:"
+    "Antillas Holandesas|SA:Arabia Saudita|DZ:Argelia|AR:Argentina|AM:Armenia|AW:Aruba|AU:Australia|A"
+    "T:Austria|AZ:Azerbaiyán|BS:Bahamas|BD:Bangladesh|BB:Barbados|BH:Baréin|BE:Bélgica|BZ:Belice|BJ:B"
+    "enín|BM:Bermudas|BY:Bielorrusia|BO:Bolivia|BQ:Bonaire, San Eustaquio y Saba|BA:Bosnia-Herzegovin"
+    "a|BW:Botsuana|BR:Brasil|BN:Brunéi|BG:Bulgaria|BF:Burkina Faso|BI:Burundi|BT:Bután|CV:Cabo Verde|"
+    "KH:Camboya|CM:Camerún|CA:Canadá|QA:Catar|TD:Chad|CL:Chile|CN:China|CY:Chipre|VA:Ciudad del Vatic"
+    "ano|CO:Colombia|KM:Comoras|KR:Corea del Sur|CI:Costa de Marfil|CR:Costa Rica|HR:Croacia|CW:Curaz"
+    "ao|DK:Dinamarca|DM:Dominica|EC:Ecuador|EG:Egipto|SV:El Salvador|AE:Emiratos Árabes Unidos|ER:Eri"
+    "trea|SK:Eslovaquia|SI:Eslovenia|ES:España|FM:Estados Federados de Micronesia|US:Estados Unidos|E"
+    "E:Estonia|SZ:Esuatini|ET:Etiopía|PH:Filipinas|FI:Finlandia|FJ:Fiyi|FR:Francia|GA:Gabón|GM:Gambia"
+    "|GE:Georgia|GH:Ghana|GI:Gibraltar|GD:Granada|GR:Grecia|GL:Groenlandia|GP:Guadalupe|GU:Guam|GT:Gu"
+    "atemala|GF:Guayana Francesa|GG:Guernsey|GN:Guinea|GQ:Guinea Ecuatorial|GW:Guinea-Bisáu|GY:Guyana"
+    "|HT:Haití|HN:Honduras|HK:Hong Kong|HU:Hungría|IN:India|ID:Indonesia|IQ:Irak|IE:Irlanda|BV:Isla B"
+    "ouvet|IM:Isla de Man|CX:Isla de Navidad|NF:Isla Norfolk|IS:Islandia|KY:Islas Caimán|CC:Islas Coc"
+    "os (Keeling)|CK:Islas Cook|AX:Islas de Åland|FO:Islas Feroe|GS:Islas Georgia del Sur y Sandwich "
+    "del Sur|HM:Islas Heard y McDonald|FK:Islas Malvinas|MP:Islas Marianas del Norte|MH:Islas Marshal"
+    "l|PN:Islas Pitcairn|SB:Islas Salomón|TC:Islas Turcas y Caicos|UM:Islas Ultramarinas Menores de l"
+    "os Estados Unidos|VG:Islas Vírgenes Británicas|VI:Islas Vírgenes de los Estados Unidos|IL:Israel"
+    "|IT:Italia|JM:Jamaica|JP:Japón|JE:Jersey|JO:Jordania|KZ:Kazajistán|KE:Kenia|KG:Kirguistán|KI:Kir"
+    "ibati|XK:Kosovo|KW:Kuwait|LA:Laos|LS:Lesoto|LV:Letonia|LB:Líbano|LR:Liberia|LY:Libia|LI:Liechten"
+    "stein|LT:Lituania|LU:Luxemburgo|MO:Macao|MK:Macedonia del Norte|MG:Madagascar|MY:Malasia|MW:Mala"
+    "ui|MV:Maldivas|ML:Mali|MT:Malta|MA:Marruecos|MQ:Martinica|MU:Mauricio|MR:Mauritania|YT:Mayotte|M"
+    "X:México|MD:Moldavia|MC:Mónaco|MN:Mongolia|ME:Montenegro|MS:Montserrat|MZ:Mozambique|MM:Myanmar|"
+    "NA:Namibia|NR:Nauru|NP:Nepal|NI:Nicaragua|NE:Níger|NG:Nigeria|NU:Niue|NO:Noruega|NC:Nueva Caledo"
+    "nia|NZ:Nueva Zelanda|OM:Omán|NL:Países Bajos|PK:Pakistán|PW:Palaos|PS:Palestina|PA:Panamá|PG:Pap"
+    "úa Nueva Guinea|PY:Paraguay|PE:Perú|PF:Polinesia Francesa|PL:Polonia|PT:Portugal|PR:Puerto Rico|"
+    "GB:Reino Unido|CF:República Centroafricana|CZ:República Checa|CG:República del Congo|CD:Repúblic"
+    "a Democrática del Congo|DO:República Dominicana|RE:Reunión|RW:Ruanda|RO:Rumania|RU:Rusia|EH:Saha"
+    "ra Occidental|WS:Samoa|AS:Samoa Americana|BL:San Bartolomé|KN:San Cristóbal y Nieves|SM:San Mari"
+    "no|MF:San Martín|PM:San Pedro y Miquelón|VC:San Vicente y las Granadinas|SH:Santa Elena|LC:Santa"
+    " Lucía|ST:Santo Tomé y Príncipe|SN:Senegal|RS:Serbia|SC:Seychelles|SL:Sierra Leona|SG:Singapur|S"
+    "X:Sint Maarten|SY:Siria|SO:Somalia|LK:Sri Lanka|ZA:Sudáfrica|SS:Sudán del Sur|SE:Suecia|CH:Suiza"
+    "|SR:Surinam|SJ:Svalbard y Jan Mayen|TH:Tailandia|TW:Taiwán|TZ:Tanzania|TJ:Tayikistán|IO:Territor"
+    "io Británico del Océano Índico|TF:Territorios meridionales franceses|TL:Timor Oriental|TG:Togo|T"
+    "K:Tokelau|TO:Tonga|TT:Trinidad y Tobago|TN:Túnez|TM:Turkmenistán|TR:Turquía|TV:Tuvalu|UA:Ucrania"
+    "|UG:Uganda|UY:Uruguay|UZ:Uzbekistán|VU:Vanuatu|VE:Venezuela|VN:Vietnam|WF:Wallis y Futuna|YE:Yem"
+    "en|DJ:Yibuti|ZM:Zambia|ZW:Zimbabue"
+).split("|"))
+# Meta no deja: RU esta restringido; los otros piden un anunciante VERIFICADO de esa region.
+_ADS_PAISES_NO = {"RU": "bloqueado por Meta", "SG": "Meta pide anunciante verificado",
+                  "TW": "Meta pide anunciante verificado", "TH": "Meta pide anunciante verificado"}
+# Union Europea (y sus territorios): Meta rechaza el conjunto si no dice quien es el anunciante.
+_ADS_PAISES_DSA = set("AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE "
+                      "MF GP YT RE GF MQ AX".split())
+
+
+def _ads_paises_ok(v):
+    """(lista, error). None = no se eligio nada (Argentina, o los del conjunto copiado)."""
+    if v is None:
+        return None, None
+    if not isinstance(v, list):
+        return None, "no entendí los países elegidos"
+    out = []
+    for x in v:
+        k = str(x or "").strip().upper()
+        if k not in _ADS_PAISES:
+            return None, "no reconocí el país %s" % k[:10]
+        if k in _ADS_PAISES_NO:
+            return None, "%s: %s" % (_ADS_PAISES[k], _ADS_PAISES_NO[k])
+        if k not in out:
+            out.append(k)
+    return (out, None) if out else (None, "elegí al menos un país")
+
+
+def _ads_paises_poner(p, paises, page):
+    """Pone los paises en el conjunto p y, si hay alguno de la UE, el anunciante que exige Meta
+    (el nombre de la pagina del anuncio)."""
+    t = dict(p.get("targeting") or {})
+    if paises:
+        geo = {"countries": list(paises)}
+        _lt = (t.get("geo_locations") or {}).get("location_types")
+        if _lt:
+            geo["location_types"] = _lt
+        t["geo_locations"] = geo
+        t.pop("excluded_geo_locations", None)      # eran del pais viejo
+        p["targeting"] = t
+    if set((t.get("geo_locations") or {}).get("countries") or []) & _ADS_PAISES_DSA:
+        nom = ""
+        try:
+            nom = str((_ads_call("GET", str(page), params={"fields": "name"}) or {}).get("name") or "").strip()
+        except Exception:
+            nom = ""
+        if not nom:
+            raise RuntimeError("para Europa Meta pide el nombre del anunciante y no pude leer el de la página")
+        p["dsa_beneficiary"] = p["dsa_payor"] = nom
+    return p
+
+
 def _ads_adset_payload(nombre, campaign_id, pixel, cbo, presup, status, start=None,
-                       estrategia=None, puja=None):
+                       estrategia=None, puja=None, paises=None, page=None):
     p = {"name": nombre, "campaign_id": campaign_id, "billing_event": "IMPRESSIONS",
          "optimization_goal": "OFFSITE_CONVERSIONS",
          "promoted_object": {"pixel_id": pixel, "custom_event_type": "PURCHASE"},
@@ -24449,7 +24591,7 @@ def _ads_adset_payload(nombre, campaign_id, pixel, cbo, presup, status, start=No
         p["bid_amount"] = int(round(float(puja) * 100))
     if status == "ACTIVE":
         p["start_time"] = start or _ads_start_5am()
-    return p
+    return _ads_paises_poner(p, paises, page)
 
 
 # Las "mejoras" del anuncio, tal cual las tiene Cristian en Meta. Capturas del 09-10-2026 y
@@ -24521,7 +24663,7 @@ def _ads_creative_payload(nombre, medio, cfg, ad, minimo=False):
 
 
 def _ads_adset_dup(acct, src_id, campaign_id, nombre, pixel, status, start=None, presup_override=None,
-                   cbo=False, estrategia=None, puja=None):
+                   cbo=False, estrategia=None, puja=None, paises=None, page=None):
     """Crea un conjunto NUEVO copiando la config de src_id (segmentación/optimización/pixel/atribución),
     vacío. No copia los ads viejos. Filtra placeholders que Meta rechaza (UNDEFINED/NONE).
     presup_override: si viene (ABO), fija ese presupuesto diario en vez de copiar el del origen.
@@ -24569,6 +24711,7 @@ def _ads_adset_dup(acct, src_id, campaign_id, nombre, pixel, status, start=None,
             p["bid_amount"] = int(s["bid_amount"])
     if status == "ACTIVE":
         p["start_time"] = start or _ads_start_5am()
+    _ads_paises_poner(p, paises, page)
     return _ads_crear(acct, "adsets", p)
 
 
@@ -25571,6 +25714,9 @@ def _ads_run(job, params):
               "subtitulo": (params.get("subtitulo") or "").strip(), "url": (params.get("url") or "").strip()}
         modo_conj = params.get("modo_conjunto") or "nuevo"   # nuevo | dup | usar
         src = params.get("adset_src_id")
+        _paises, _epais = _ads_paises_ok(params.get("paises"))
+        if _epais:
+            raise RuntimeError(_epais)
         # ── MODO ── renovacion (creativos nuevos) | escala (publicaciones que ya corren)
         escala = (params.get("modo") or "renovacion") == "escala"
         posts = []
@@ -25756,7 +25902,7 @@ def _ads_run(job, params):
                     adsets.append(_ads_adset_dup(acct, src, campaign_id, nombre_conj, pixel, estado, start,
                                                  presup_override=params.get("presup_conjunto"),
                                                  cbo=(_existe and _cbo_real), estrategia=estrategia,
-                                                 puja=_puja_de(c)))
+                                                 puja=_puja_de(c), paises=_paises, page=cfg.get("page")))
                 elif params.get("modo_campana") == "existente":
                     # conjunto NUEVO (sin copiar) dentro de una campaña existente:
                     # respetá el tipo REAL de esa campaña (ABO → presupuesto en el conjunto; CBO → sin presupuesto).
@@ -25767,11 +25913,11 @@ def _ads_run(job, params):
                         _pcj = presup
                     adsets.append(_ads_crear(acct, "adsets",
                                              _ads_adset_payload(nombre_conj, campaign_id, pixel, (not _abo), _pcj, estado,
-                                                                start, estrategia, _puja_de(c))))
+                                                                start, estrategia, _puja_de(c), _paises, cfg.get("page"))))
                 else:                                        # conjunto nuevo estándar (campaña nueva)
                     adsets.append(_ads_crear(acct, "adsets",
                                              _ads_adset_payload(nombre_conj, campaign_id, pixel, cbo, presup, estado,
-                                                                start, estrategia, _puja_de(c))))
+                                                                start, estrategia, _puja_de(c), _paises, cfg.get("page"))))
 
         _mej_min = {"si": False}   # si Meta rechazo las mejaras y hubo que ir con el spec minimo.
         #                            NO puede ir en st["stats"]: mas abajo se reemplaza entero.
@@ -26107,6 +26253,7 @@ def pf_ads_cuentas():
                               and _ads_token_usa_cuenta(_os.getenv(v["token_env"]), v["ad_account"])))}
           for k, v in _ADS_CUENTAS.items() if not v.get("oculta") and _ads_cp_subidor(_yo, v["ad_account"]) and _ads_cuenta_visible(v)]
     return jsonify({"ok": True, "cuentas": cs, "token": bool(tok),
+                    "paises": [[k, n, _ADS_PAISES_NO.get(k, "")] for k, n in _ADS_PAISES.items()],
                     "n_sin_acceso": sum(1 for c in cs if not c["acceso"])})
 
 
@@ -27620,6 +27767,9 @@ def pf_ads_lanzar():
             return jsonify({"ok": False, "msg": "pegá al menos una publicación (post ID) para escalar"}), 400
     elif not (data.get("drive") or "").strip() and not (data.get("upload_id") or "").strip():
         return jsonify({"ok": False, "msg": "pegá el link de Drive o subí tus videos"}), 400
+    _ep = _ads_paises_ok(data.get("paises"))[1]
+    if _ep:
+        return jsonify({"ok": False, "msg": _ep}), 400
     # Limite de costo / de puja SIN puja: Meta lo rechaza recien a mitad del job, con los videos
     # ya subidos y la campaña creada a medias. Mejor frenarlo acá y decir que falta.
     _es = (data.get("estrategia") or "minimo").strip()
