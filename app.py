@@ -8037,6 +8037,33 @@ def pf_mp_pasar():
     return jsonify({"ok": True, "congelado": cong, **info})
 
 
+@app.get("/pf-reclamos-diag")
+def pf_reclamos_diag():
+    """TEMPORAL (30-12): lectura cruda de reclamos/contracargos de MP para armar la seccion Reclamos.
+    Solo el dueño, solo GET y solo estas rutas de MercadoPago."""
+    import re as _re
+    yo = str(_user_actual() or "").strip().lower()
+    if not yo or not (_ads_es_dueno(yo) or _ads_es_dueno(_quien_soy())):
+        return jsonify({"ok": False, "error": "solo el dueño"}), 403
+    ruta = str(request.args.get("ruta") or "")
+    if not _re.fullmatch(r"(post-purchase/v1/claims|v1/chargebacks|v1/payments)(/[A-Za-z0-9_\-]+){0,3}|users/me", ruta):
+        return jsonify({"ok": False, "error": "ruta no permitida"}), 400
+    tok = (_mp_tokens().get(yo) or {}).get("access_token")
+    if not tok:
+        return jsonify({"ok": False, "error": "sin MP"}), 400
+    qs = {k: v for k, v in request.args.items() if k != "ruta"}
+    try:
+        r = requests.get("https://api.mercadopago.com/" + ruta, params=qs,
+                         headers={"Authorization": "Bearer " + tok}, timeout=25)
+        try:
+            j = r.json()
+        except Exception:
+            j = (r.text or "")[:500]
+        return jsonify({"ok": r.status_code < 400, "http": r.status_code, "j": j})
+    except Exception as e:
+        return jsonify({"ok": False, "error": type(e).__name__}), 502
+
+
 @app.get("/pf-mp-cargos")
 def pf_mp_cargos():
     """23-12-2026: solo lectura. Que cargos le descuenta MP a los pagos del periodo, sumados por nombre
