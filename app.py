@@ -8051,9 +8051,16 @@ def pf_reclamos_diag():
     tok = (_mp_tokens().get(yo) or {}).get("access_token")
     if not tok:
         return jsonify({"ok": False, "error": "sin MP"}), 400
-    qs = {k: v for k, v in request.args.items() if k != "ruta"}
+    qs = {k: v for k, v in request.args.items() if k not in ("ruta", "cta", "host")}
+    _uid = str(request.args.get("cta") or "")
+    if _uid:                                   # con el token de esa cuenta de Mercado Libre
+        _c = next((c for c in (_meli_cuentas(yo) or []) if str(c.get("user_id")) == _uid), None)
+        tok = _meli_token(_c["clave"]) if _c else None
+        if not tok:
+            return jsonify({"ok": False, "error": "cuenta de ML no conectada"}), 400
+    _h = "https://api.mercadolibre.com/" if request.args.get("host") == "ml" else "https://api.mercadopago.com/"
     try:
-        r = requests.get("https://api.mercadopago.com/" + ruta, params=qs,
+        r = requests.get(_h + ruta, params=qs,
                          headers={"Authorization": "Bearer " + tok}, timeout=25)
         try:
             j = r.json()
