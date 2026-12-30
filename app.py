@@ -434,7 +434,7 @@ SECCIONES = {
 # aunque escriba la URL. Va aparte de SECCIONES a proposito: si estuviera solo "fuera de la lista"
 # el guardia las dejaria pasar (las rutas sin seccion se permiten, porque son el armazon de la app).
 SOLO_ADMIN = [
-    "/pf-surfeo",
+    "/pf-surfeo", "/pf-reclamos",
     "/pf-cps", "/impultienda/importar",
     "/pf-periodo", "/pf-ventas", "/pf-ordenes", "/pf-orden", "/pf-recompras", "/pf-marketing",
     "/pf-mp-", "/pf-opciones", "/pf-cfg", "/pf-diag", "/pf-debug-ordenes", "/pf-debug-meli", "/pf-botify",
@@ -527,7 +527,7 @@ _SOLO_DASH = r"""
    var aside=document.querySelector('aside'); if(!aside)return;
    var nav=aside.querySelector('nav'); if(!nav)return;
    var kids=nav.querySelectorAll(':scope > *');
-   for(var i=0;i<kids.length;i++){ var ch=kids[i]; if(ch.id && ch.id.indexOf('rp-meli-sub-')===0) continue; ch.style.display = (ch.querySelector('a[href="/dashboard"]')||ch.id==='rp-prod-nav'||ch.id==='rp-comis-nav'||ch.id==='rp-desp-nav'||ch.id==='rp-fact-nav'||ch.id==='rp-imp-nav'||ch.id==='rp-ads-nav'||ch.id==='rp-wa-nav'||ch.id==='rp-meli-nav'||ch.id==='rp-stock-nav') ? '' : 'none'; }
+   for(var i=0;i<kids.length;i++){ var ch=kids[i]; if(ch.id && ch.id.indexOf('rp-meli-sub-')===0) continue; ch.style.display = (ch.querySelector('a[href="/dashboard"]')||ch.id==='rp-prod-nav'||ch.id==='rp-comis-nav'||ch.id==='rp-desp-nav'||ch.id==='rp-recl-nav'||ch.id==='rp-fact-nav'||ch.id==='rp-imp-nav'||ch.id==='rp-ads-nav'||ch.id==='rp-wa-nav'||ch.id==='rp-meli-nav'||ch.id==='rp-stock-nav') ? '' : 'none'; }
    Array.prototype.forEach.call(aside.children,function(c){ if(c.tagName!=='NAV' && !c.querySelector('nav') && !(c.tagName==='A' && c.getAttribute('aria-label')) && !c.classList.contains('rp-pill')) c.style.display='none'; });
    // Agregar "Productos" en la barra: clon del item de Dashboard (queda idéntico y nativo).
    if(!nav.querySelector('#rp-prod-nav')){
@@ -562,9 +562,20 @@ _SOLO_DASH = r"""
      cn0.parentNode.insertBefore(cd, cn0.nextSibling);
     }
    }
+   // Agregar "Reclamos" en la barra (debajo de Despachos).
+   if(!nav.querySelector('#rp-recl-nav')){
+    var rn0=nav.querySelector('#rp-desp-nav');
+    if(rn0){ var crn=rn0.cloneNode(true); crn.id='rp-recl-nav'; crn.style.display='';
+     var arn=crn.querySelector('a'); if(arn){ arn.setAttribute('href','#'); arn.removeAttribute('aria-current'); arn.classList.remove('bg-white/[0.08]'); arn.classList.remove('text-primary');
+      arn.addEventListener('click',function(e){ e.preventDefault(); e.stopPropagation(); window.rpRecl(true); }); }
+     var icrn=crn.querySelector('.material-symbols-outlined'); if(icrn) icrn.textContent='gavel';
+     var sprn=crn.querySelectorAll('span'); for(var srn=0;srn<sprn.length;srn++){ var s13=sprn[srn]; if(!s13.classList.contains('material-symbols-outlined') && s13.children.length===0 && (s13.textContent||'').trim()){ s13.textContent='Reclamos'; } }
+     rn0.parentNode.insertBefore(crn, rn0.nextSibling);
+    }
+   }
    // Agregar "Facturación" en la barra (debajo de Despachos).
    if(!nav.querySelector('#rp-fact-nav')){
-    var dn0=nav.querySelector('#rp-desp-nav')||nav.querySelector('#rp-comis-nav')||nav.querySelector('#rp-prod-nav');
+    var dn0=nav.querySelector('#rp-recl-nav')||nav.querySelector('#rp-desp-nav')||nav.querySelector('#rp-comis-nav')||nav.querySelector('#rp-prod-nav');
     if(dn0){ var cff=dn0.cloneNode(true); cff.id='rp-fact-nav'; cff.style.display='';
      var afx=cff.querySelector('a'); if(afx){ afx.setAttribute('href','#'); afx.removeAttribute('aria-current'); afx.classList.remove('bg-white/[0.08]'); afx.classList.remove('text-primary');
       var nafx=afx.cloneNode(true); afx.parentNode.replaceChild(nafx,afx); nafx.addEventListener('click',function(e){ e.preventDefault(); e.stopPropagation(); window.rpFact(true); }); afx=nafx; }
@@ -641,7 +652,7 @@ _SOLO_DASH = r"""
    }
    // Al tocar Dashboard (o el logo), cerrar los overlays abiertos (Productos/Integraciones).
    var dls=aside.querySelectorAll('a[href="/dashboard"]');
-   for(var dz=0;dz<dls.length;dz++){ if(!dls[dz]._rpc){ dls[dz]._rpc=1; dls[dz].addEventListener('click',function(){ try{window.rpProd(false);}catch(e){} try{window.rpInteg(false);}catch(e){} try{window.rpComis(false);}catch(e){} try{window.rpDesp(false);}catch(e){} try{window.rpFact(false);}catch(e){} try{window.rpMov(false);}catch(e){} try{window.rpImp(false);}catch(e){} try{window.rpAds(false);}catch(e){} try{window.rpStock(false);}catch(e){} try{window.rpWa(false);}catch(e){} try{window.rpMeli(false);}catch(e){} }); } }
+   for(var dz=0;dz<dls.length;dz++){ if(!dls[dz]._rpc){ dls[dz]._rpc=1; dls[dz].addEventListener('click',function(){ try{window.rpProd(false);}catch(e){} try{window.rpInteg(false);}catch(e){} try{window.rpComis(false);}catch(e){} try{window.rpDesp(false);}catch(e){} try{window.rpRecl(false);}catch(e){} try{window.rpFact(false);}catch(e){} try{window.rpMov(false);}catch(e){} try{window.rpImp(false);}catch(e){} try{window.rpAds(false);}catch(e){} try{window.rpStock(false);}catch(e){} try{window.rpWa(false);}catch(e){} try{window.rpMeli(false);}catch(e){} }); } }
    // Ocultar TODAS las secciones demo "Top productos" (hardcodeadas del pf.html, una por panel).
    var tops=document.querySelectorAll('h1,h2,h3,h4');
    for(var ti=0;ti<tops.length;ti++){ if((tops[ti].textContent||'').indexOf('Top productos')>-1){ var nd=tops[ti];
@@ -658,7 +669,7 @@ _SOLO_DASH = r"""
    if(!aside._rpSync){ aside._rpSync=1;
     var expW=220;
     var apply=function(open,w){ var ps=document.querySelectorAll('.rp-pill'); for(var k=0;k<ps.length;k++){ ps[k].style.width=w+'px'; ps[k].classList.toggle('rp-open',open); } };
-    var sync=function(){ var w=Math.round(aside.getBoundingClientRect().width); if(w>110)expW=w; apply(w>110,w); var ov=document.getElementById('rp-integ-ov'); if(ov) ov.style.left=w+'px'; var ov2=document.getElementById('rp-prod-ov'); if(ov2) ov2.style.left=w+'px'; var ov3=document.getElementById('rp-comis-ov'); if(ov3) ov3.style.left=w+'px'; var ov4=document.getElementById('rp-desp-ov'); if(ov4) ov4.style.left=w+'px'; var ov5=document.getElementById('rp-fact-ov'); if(ov5) ov5.style.left=w+'px'; var ov6=document.getElementById('rp-mov-ov'); if(ov6) ov6.style.left=w+'px'; var ovix=document.getElementById('rp-imp-ov'); if(ovix) ovix.style.left=w+'px'; var ov7=document.getElementById('rp-ads-ov'); if(ov7) ov7.style.left=w+'px'; var ov8=document.getElementById('rp-stock-ov'); if(ov8) ov8.style.left=w+'px'; var ovwa=document.getElementById('rp-wa-ov'); if(ovwa) ovwa.style.left=w+'px'; var ovml=document.getElementById('rp-meli-ov'); if(ovml) ovml.style.left=w+'px'; var lk=document.getElementById('rpf-lock'); if(lk) lk.style.left=w+'px'; };
+    var sync=function(){ var w=Math.round(aside.getBoundingClientRect().width); if(w>110)expW=w; apply(w>110,w); var ov=document.getElementById('rp-integ-ov'); if(ov) ov.style.left=w+'px'; var ov2=document.getElementById('rp-prod-ov'); if(ov2) ov2.style.left=w+'px'; var ov3=document.getElementById('rp-comis-ov'); if(ov3) ov3.style.left=w+'px'; var ov4=document.getElementById('rp-desp-ov'); if(ov4) ov4.style.left=w+'px'; var ov5=document.getElementById('rp-fact-ov'); if(ov5) ov5.style.left=w+'px'; var ov6=document.getElementById('rp-mov-ov'); if(ov6) ov6.style.left=w+'px'; var ovix=document.getElementById('rp-imp-ov'); if(ovix) ovix.style.left=w+'px'; var ov7=document.getElementById('rp-ads-ov'); if(ov7) ov7.style.left=w+'px'; var ov8=document.getElementById('rp-stock-ov'); if(ov8) ov8.style.left=w+'px'; var ovwa=document.getElementById('rp-wa-ov'); if(ovwa) ovwa.style.left=w+'px'; var ovml=document.getElementById('rp-meli-ov'); if(ovml) ovml.style.left=w+'px'; var ovrc=document.getElementById('rp-recl-ov'); if(ovrc) ovrc.style.left=w+'px'; var lk=document.getElementById('rpf-lock'); if(lk) lk.style.left=w+'px'; };
     try{ new ResizeObserver(sync).observe(aside); }catch(e){}
     var ps=document.querySelectorAll('.rp-pill');
     for(var k=0;k<ps.length;k++){ (function(p){ p.addEventListener('mouseenter',function(){ apply(true,expW); }); p.addEventListener('mouseleave',function(){ setTimeout(sync,40); }); })(ps[k]); }
@@ -685,6 +696,7 @@ _SOLO_DASH = r"""
  </div>
 </div>
 <div id="rp-wa-ov" style="position:fixed;top:0;right:0;bottom:0;left:72px;z-index:100000;background:#0b141a;display:none;overflow:hidden;transition:left .18s ease"><iframe id="rp-wa-frame" title="WhatsApp" style="width:100%;height:100%;border:0;display:block"></iframe></div>
+<div id="rp-recl-ov" style="position:fixed;top:0;right:0;bottom:0;left:72px;z-index:100000;background:#090b14;display:none;overflow:hidden;transition:left .18s ease"><iframe id="rp-recl-frame" title="Reclamos" style="width:100%;height:100%;border:0;display:block"></iframe></div>
 <div id="rp-meli-ov" style="position:fixed;top:0;right:0;bottom:0;left:72px;z-index:100000;background:#080c14;display:none;overflow:hidden;transition:left .18s ease"><iframe id="rp-meli-frame" title="MercadoLibre" style="width:100%;height:100%;border:0;display:block"></iframe></div>
 <div id="rp-mp-switch" style="position:fixed;inset:0;z-index:100003;background:rgba(4,8,14,.74);display:none;align-items:center;justify-content:center;padding:20px;font-family:system-ui,-apple-system,sans-serif" onclick="if(event.target===this)rpMpSwitchClose()"><div id="rp-mp-switch-box" style="background:#0e1a2e;border:1px solid #243352;border-radius:18px;width:min(560px,96vw);max-height:90vh;overflow:auto;padding:24px;color:#e7eef8"></div></div>
 <div id="rp-prod-ov" style="position:fixed;top:0;right:0;bottom:0;left:72px;z-index:100000;background:#0a111e;display:none;overflow:auto;transition:left .18s ease;font-family:system-ui,-apple-system,sans-serif">
@@ -2898,8 +2910,9 @@ _SOLO_DASH = r"""
    .catch(function(){ go.disabled=false; go.textContent='Conectar'; show('Error de conexión. Probá de nuevo.',false); }); };
  window.rpInteg=function(open){ var o=document.getElementById('rp-integ-ov'); if(!o)return; if(open){ var op=document.getElementById('rp-prod-ov'); if(op) op.style.display='none'; try{rpProdSetActive(false);}catch(e){} var oc=document.getElementById('rp-comis-ov'); if(oc) oc.style.display='none'; try{rpComisSetActive(false);}catch(e){} var od=document.getElementById('rp-desp-ov'); if(od)od.style.display='none'; var _of=document.getElementById('rp-fact-ov'); if(_of)_of.style.display='none'; var _om=document.getElementById('rp-mov-ov'); if(_om)_om.style.display='none'; var _oix=document.getElementById('rp-imp-ov'); if(_oix)_oix.style.display='none'; var _oa=document.getElementById('rp-ads-ov'); if(_oa)_oa.style.display='none'; var _osk=document.getElementById('rp-stock-ov'); if(_osk)_osk.style.display='none'; var _olk=document.getElementById('rpf-lock'); if(_olk)_olk.style.display='none'; } o.style.display=open?'block':'none'; var b=document.getElementById('rp-integ-btn'); if(b) b.classList.toggle('rp-active',!!open); if(open){ load(); try{ rpCpsLoad(); }catch(e){} } };
  window._rpNavActive=function(id){ try{
+   var _ro=document.getElementById('rp-recl-ov'); if(_ro && id!=='rp-recl-nav') _ro.style.display='none';
    var _wo=document.getElementById('rp-wa-ov'); if(_wo && id!=='rp-wa-nav') _wo.style.display='none';
-   ['rp-prod-nav','rp-comis-nav','rp-desp-nav','rp-fact-nav','rp-mov-nav','rp-imp-nav','rp-ads-nav','rp-wa-nav','rp-stock-nav'].forEach(function(nid){ var a=document.querySelector('#'+nid+' a'); if(a){ a.classList.toggle('bg-white/[0.08]', nid===id); a.classList.toggle('text-primary', nid===id); } });
+   ['rp-prod-nav','rp-comis-nav','rp-desp-nav','rp-recl-nav','rp-fact-nav','rp-mov-nav','rp-imp-nav','rp-ads-nav','rp-wa-nav','rp-stock-nav'].forEach(function(nid){ var a=document.querySelector('#'+nid+' a'); if(a){ a.classList.toggle('bg-white/[0.08]', nid===id); a.classList.toggle('text-primary', nid===id); } });
    var das=document.querySelectorAll('aside nav a[href="/dashboard"]'), da=null; for(var i=0;i<das.length;i++){ if(das[i].querySelector('.material-symbols-outlined')){ da=das[i]; break; } }
    if(da){ da.classList.toggle('bg-white/[0.08]', !id); da.classList.toggle('text-primary', !id); }
  }catch(e){} }
@@ -2935,6 +2948,13 @@ _SOLO_DASH = r"""
      var f=document.getElementById('rp-wa-frame'); if(f && !f.getAttribute('src')){ f.setAttribute('src','/wa'); }
      o.style.left='72px';
      _rpNavActive('rp-wa-nav');
+   } else { _rpNavActive(null); }
+   o.style.display=open?'block':'none'; };
+ window.rpRecl=function(open){ var o=document.getElementById('rp-recl-ov'); if(!o)return;
+   if(open){ ['rp-prod-ov','rp-comis-ov','rp-integ-ov','rp-desp-ov','rp-fact-ov','rp-mov-ov','rp-ads-ov','rp-stock-ov','rp-wa-ov','rp-meli-ov','rp-imp-ov','rpf-lock'].forEach(function(id){ var x=document.getElementById(id); if(x)x.style.display='none'; });
+     var ib=document.getElementById('rp-integ-btn'); if(ib)ib.classList.remove('rp-active');
+     var f=document.getElementById('rp-recl-frame'); if(f && !f.getAttribute('src')){ f.setAttribute('src','/pf-reclamos-ui'); }
+     _rpNavActive('rp-recl-nav');
    } else { _rpNavActive(null); }
    o.style.display=open?'block':'none'; };
  window.rpMeli=function(open){ var o=document.getElementById('rp-meli-ov'); if(!o)return;
@@ -8037,38 +8057,458 @@ def pf_mp_pasar():
     return jsonify({"ok": True, "congelado": cong, **info})
 
 
-@app.get("/pf-reclamos-diag")
-def pf_reclamos_diag():
-    """TEMPORAL (30-12): lectura cruda de reclamos/contracargos de MP para armar la seccion Reclamos.
-    Solo el dueño, solo GET y solo estas rutas de MercadoPago."""
-    import re as _re
-    yo = str(_user_actual() or "").strip().lower()
-    if not yo or not (_ads_es_dueno(yo) or _ads_es_dueno(_quien_soy())):
-        return jsonify({"ok": False, "error": "solo el dueño"}), 403
-    ruta = str(request.args.get("ruta") or "")
-    if not _re.fullmatch(r"(post-purchase/v1/claims|v1/chargebacks|v1/payments)(/[A-Za-z0-9_\-]+){0,3}|users/me", ruta):
-        return jsonify({"ok": False, "error": "ruta no permitida"}), 400
-    tok = (_mp_tokens().get(yo) or {}).get("access_token")
-    if not tok:
-        return jsonify({"ok": False, "error": "sin MP"}), 400
-    qs = {k: v for k, v in request.args.items() if k not in ("ruta", "cta", "host")}
-    _uid = str(request.args.get("cta") or "")
-    if _uid:                                   # con el token de esa cuenta de Mercado Libre
-        _c = next((c for c in (_meli_cuentas(yo) or []) if str(c.get("user_id")) == _uid), None)
-        tok = _meli_token(_c["clave"]) if _c else None
-        if not tok:
-            return jsonify({"ok": False, "error": "cuenta de ML no conectada"}), 400
-    _h = "https://api.mercadolibre.com/" if request.args.get("host") == "ml" else "https://api.mercadopago.com/"
+# ================= RECLAMOS de Mercado Pago / Mercado Libre (30-12-2026) =================
+# Lee y responde los reclamos con el token de cada cuenta de Mercado Libre conectada (el token de
+# Mercado Pago da 403 en /post-purchase). Cada reclamo se cruza con su orden de Shopify por el
+# payment_id (external_reference del pago), nunca por nombre ni por monto.
+_RECL_ST = DATA_DIR / "rp_reclamos_st.json"         # {email: {ini, vistos, hechos}}
+_RECL_CACHE = DATA_DIR / "rp_reclamos_cache.json"   # {email: {ts, items, errores, cuentas}}
+_RECL_ML = "https://api.mercadolibre.com/post-purchase/v1/claims/"
+_RECL_MOTIVOS = {
+    "PNR9584": "No recibí mi producto", "PNR9560": "No recibí el paquete",
+    "PNR9596": "La entrega está retrasada", "PNR9600": "Problema con el cobro",
+    "PNR9589": "Otro motivo", "PNR9587": "Me dijeron que no hay stock",
+    "PNR9590": "El vendedor no responde", "PNR9505": "No puede recibir en esa dirección",
+    "PDD9942": "Recibió otro producto"}
+
+
+def _recl_leer(path):
     try:
-        r = requests.get(_h + ruta, params=qs,
-                         headers={"Authorization": "Bearer " + tok}, timeout=25)
-        try:
-            j = r.json()
-        except Exception:
-            j = (r.text or "")[:500]
-        return jsonify({"ok": r.status_code < 400, "http": r.status_code, "j": j})
+        return _json.loads(path.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return {}
+
+
+def _recl_st_mod(email, fn):
+    """Lee-modifica-guarda el estado con candado entre procesos (hay 2 workers)."""
+    import fcntl
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with open(str(_RECL_ST) + ".lock", "w") as lf:
+        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+        d = _recl_leer(_RECL_ST)
+        u = d.setdefault(email, {})
+        u.setdefault("ini", _time.time())
+        u.setdefault("vistos", [])
+        u.setdefault("hechos", {})
+        r = fn(u)
+        _stk_write(_RECL_ST, d)
+        return r
+
+
+def _recl_yo():
+    yo = str(_user_actual() or "").strip().lower()
+    return yo if yo and (_ads_es_dueno(yo) or _ads_es_dueno(_quien_soy())) else None
+
+
+def _recl_req(metodo, url, tok, **kw):
+    """(json|None, http, error legible)."""
+    try:
+        r = requests.request(metodo, url, headers={"Authorization": "Bearer " + tok}, timeout=20, **kw)
     except Exception as e:
-        return jsonify({"ok": False, "error": type(e).__name__}), 502
+        return None, 0, "No respondió Mercado Pago (%s)" % type(e).__name__
+    try:
+        j = r.json() if r.content else None
+    except Exception:
+        j = None
+    if r.status_code >= 400:
+        det = ""
+        if isinstance(j, dict):
+            det = " · ".join(str(j.get(k)) for k in ("message", "error", "cause") if j.get(k))
+        return j, r.status_code, "Mercado Pago respondió %s: %s" % (r.status_code, (det or r.text or "")[:300])
+    return j, r.status_code, ""
+
+
+def _recl_ts(s):
+    try:
+        return _dt.datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return 0.0
+
+
+def _recl_ordenes(email, refs):
+    """{external_reference: orden de Shopify}. Solo coincidencia exacta de payment_id."""
+    refs = [r for r in dict.fromkeys(refs) if re.fullmatch(r"[A-Za-z0-9]{20,40}", r or "")]
+    ctx = _sege_shop_ctx(email) if refs else None
+    out = {}
+    if not ctx:
+        return out
+    for i in range(0, len(refs), 5):
+        tr = refs[i:i + 5]
+        q = "query{" + " ".join(
+            'a%d:orders(first:1,query:"payment_id:%s"){nodes{name createdAt customer{displayName} '
+            'shippingAddress{name} lineItems(first:5){nodes{title quantity}} transactions(first:5){paymentId} '
+            'fulfillments(first:5){createdAt trackingInfo(first:2){number company}}}}' % (k, r)
+            for k, r in enumerate(tr)) + "}"
+        j, err = _sege_gql(ctx["gql"], ctx["H"], q)
+        if err or not isinstance(j, dict):
+            continue
+        for k, r in enumerate(tr):
+            for n in (((j.get("data") or {}).get("a%d" % k) or {}).get("nodes") or []):
+                if r not in [t.get("paymentId") for t in (n.get("transactions") or [])]:
+                    continue
+                o = {"orden": n.get("name") or "",
+                     "nombre": ((n.get("customer") or {}).get("displayName")
+                                or (n.get("shippingAddress") or {}).get("name") or ""),
+                     "pedido": ", ".join("%s x%s" % (x.get("title"), x.get("quantity"))
+                                         for x in ((n.get("lineItems") or {}).get("nodes") or []))[:160]}
+                for f in (n.get("fulfillments") or []):
+                    for t in (f.get("trackingInfo") or []):
+                        if t.get("number") and not o.get("tr"):
+                            o["tr"] = str(t["number"])
+                            o["correo"] = t.get("company") or "Andreani"
+                            o["fecha"] = _dt.datetime.fromtimestamp(
+                                _recl_ts(f.get("createdAt")) - 10800, _dt.timezone.utc).strftime("%Y-%m-%d")
+                out[r] = o
+    return out
+
+
+def _recl_uno(c, cta, tok):
+    """Un reclamo con sus mensajes, envíos cargados y pago. Corre en hilo: no usa el request."""
+    cid = str(c.get("id"))
+    ev, _h1, e1 = _recl_req("GET", _RECL_ML + cid + "/evidences", tok)
+    ms, _h2, e2 = _recl_req("GET", _RECL_ML + cid + "/messages", tok)
+    yo = next((p for p in (c.get("players") or []) if p.get("role") == "respondent"), {})
+    acts = yo.get("available_actions") or []
+    vtos = sorted(a["due_date"] for a in acts if a.get("due_date"))
+    it = {"id": cid, "cta": str(cta.get("user_id")), "cuenta": cta.get("nick") or "",
+          "tipo": c.get("resource") or "", "venta": str(c.get("resource_id") or ""),
+          "creado": c.get("date_created"), "etapa": c.get("stage") or "",
+          "motivo": _RECL_MOTIVOS.get(c.get("reason_id")) or "Reclamo %s" % (c.get("reason_id") or ""),
+          "vence": vtos[0] if vtos else None, "acts": [a.get("action") for a in acts],
+          "falla": e1 or e2 or "",
+          "envios": [{"tr": str(x.get("tracking_number") or ""), "correo": x.get("shipping_company_name") or "",
+                      "fecha": str(x.get("date_shipped") or "")[:10], "aviso": str(x.get("handling_date") or "")[:10]}
+                     for x in (ev if isinstance(ev, list) else [])],
+          "msgs": sorted(({"de": m.get("sender_role") or "", "txt": str(m.get("message") or "")[:3000],
+                           "f": m.get("message_date") or m.get("date_created"),
+                           "adj": len(m.get("attachments") or [])}
+                          for m in (ms if isinstance(ms, list) else [])), key=lambda m: _recl_ts(m["f"]))}
+    if it["tipo"] == "payment":
+        p, _h3, _e3 = _recl_req("GET", "https://api.mercadopago.com/v1/payments/" + it["venta"], tok)
+        if isinstance(p, dict) and not _e3:
+            pa = p.get("payer") or {}
+            it["ref"] = str(p.get("external_reference") or "")
+            it["monto"] = p.get("transaction_amount")
+            it["compro"] = p.get("date_approved") or p.get("date_created")
+            it["pedido"] = str(p.get("description") or "")[:160]
+            it["nombre"] = (" ".join(x for x in (pa.get("first_name"), pa.get("last_name")) if x)
+                            or pa.get("email") or "")
+    elif it["tipo"] == "order":
+        p, _h3, _e3 = _recl_req("GET", "https://api.mercadolibre.com/orders/" + it["venta"], tok)
+        if isinstance(p, dict) and not _e3:
+            b = p.get("buyer") or {}
+            it["monto"], it["compro"] = p.get("total_amount"), p.get("date_created")
+            it["nombre"] = " ".join(x for x in (b.get("first_name"), b.get("last_name")) if x) or b.get("nickname") or ""
+            it["pedido"] = ", ".join("%s x%s" % ((x.get("item") or {}).get("title"), x.get("quantity"))
+                                     for x in (p.get("order_items") or []))[:160]
+    return it
+
+
+def _recl_estado(it, h, ahora):
+    """'c' completado o 'p' pendiente. Si vuelven a pedir algo o escriben después, vuelve a 'p'."""
+    ult = it["msgs"][-1] if it["msgs"] else None
+    del_otro = bool(ult and ult["de"] != "respondent")
+    it["responder"] = del_otro
+    if h and ahora - float(h.get("ts") or 0) < 900:      # MP tarda en sacar el pedido de la lista
+        return "c"
+    if it.get("vence"):
+        return "p"
+    if h:
+        return "p" if del_otro and _recl_ts(ult["f"]) > float(h.get("ts") or 0) else "c"
+    if it["envios"]:
+        return "c"
+    return "p" if (del_otro or not ult) else "c"
+
+
+def _recl_armar(email):
+    from concurrent.futures import ThreadPoolExecutor as _TPErc
+    tareas, errores, cuentas, leidas = [], [], [], set()
+    for cta in (_meli_cuentas(email) or []):
+        tok = _meli_token(cta["clave"])
+        cuentas.append({"id": str(cta.get("user_id")), "nick": cta.get("nick") or ""})
+        off, tot, todo_ok = 0, 1, True
+        while off < tot and off < 300:
+            j, _h, e = _recl_req("GET", _RECL_ML + "search", tok or "",
+                                 params={"status": "opened", "limit": 50, "offset": off})
+            if e or not isinstance(j, dict):
+                errores.append("%s: %s" % (cta.get("nick"), e or "respuesta rara"))
+                todo_ok = False
+                break
+            tareas += [(c, cta, tok) for c in (j.get("data") or [])]
+            tot = int((j.get("paging") or {}).get("total") or 0)
+            off += 50
+        if todo_ok:
+            leidas.add(str(cta.get("user_id")))
+    with _TPErc(max_workers=6) as ex:
+        items = list(ex.map(lambda t: _recl_uno(*t), tareas))
+    ords = _recl_ordenes(email, [i.get("ref") for i in items])
+    for i in items:
+        o = ords.get(i.get("ref") or "")
+        if o:
+            i.update({k: v for k, v in o.items() if v})
+    ab = {i["id"] for i in items}
+    st = _recl_leer(_RECL_ST).get(email) or {}
+    toks = {str(c.get("user_id")): c["clave"] for c in (_meli_cuentas(email) or [])}
+    cierres = {}
+    for cid, h in (st.get("hechos") or {}).items():       # completados que MP ya cerró: cómo terminaron
+        cta_id = str(h.get("cta") or "")
+        if cid in ab or h.get("cierre") or cta_id not in leidas or len(cierres) >= 20:
+            continue
+        c, _h, e = _recl_req("GET", _RECL_ML + cid, _meli_token(toks[cta_id]) or "")
+        if isinstance(c, dict) and not e and c.get("status") == "closed":
+            rs = c.get("resolution") or {}
+            b = rs.get("benefited") or []
+            cierres[cid] = {"res": "favor" if "respondent" in b and "complainant" not in b
+                            else "contra" if "complainant" in b else "", "ts": _time.time()}
+    if cierres:
+        def _f(u):
+            for k, v in cierres.items():
+                if k in u["hechos"]:
+                    u["hechos"][k]["cierre"] = v
+        _recl_st_mod(email, _f)
+    return {"ts": _time.time(), "items": items, "errores": errores, "cuentas": cuentas}
+
+
+def _recl_cache_guardar(email, d):
+    import fcntl
+    with open(str(_RECL_CACHE) + ".lock", "w") as lf:
+        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+        t = _recl_leer(_RECL_CACHE)
+        t[email] = d
+        _stk_write(_RECL_CACHE, t)
+
+
+@app.get("/pf-reclamos")
+def pf_reclamos():
+    yo = _recl_yo()
+    if not yo:
+        return jsonify({"ok": False, "error": "solo el dueño"}), 403
+    d = _recl_leer(_RECL_CACHE).get(yo) or {}
+    ahora = _time.time()
+    if request.args.get("fresco") or ahora - float(d.get("ts") or 0) > 90:
+        try:
+            d = _recl_armar(yo)
+            _recl_cache_guardar(yo, d)
+        except Exception as e:
+            return jsonify({"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}), 502
+    st = _recl_st_mod(yo, lambda u: dict(u))
+    vistos, hechos, out = set(st["vistos"]), st["hechos"], []
+    for it in d.get("items") or []:
+        h = hechos.get(it["id"])
+        it["estado"] = _recl_estado(it, h, ahora)
+        it["hecho"] = {k: h.get(k) for k in ("ts", "que", "tr", "correo", "fecha")} if h else None
+        it["nuevo"] = (it["estado"] == "p" and it["id"] not in vistos
+                       and _recl_ts(it.get("creado")) > float(st["ini"]) - 86400)
+        out.append(it)
+    ab = {i["id"] for i in out}
+    for cid, h in hechos.items():
+        if cid not in ab and h.get("item") and ahora - float(h.get("ts") or 0) < 45 * 86400:
+            it = dict(h["item"])
+            it.update({"estado": "c", "nuevo": False, "vence": None, "acts": [], "responder": False,
+                       "cierre": (h.get("cierre") or {}).get("res") if h.get("cierre") else None,
+                       "cerrado": bool(h.get("cierre")),
+                       "hecho": {k: h.get(k) for k in ("ts", "que", "tr", "correo", "fecha")}})
+            out.append(it)
+    return jsonify({"ok": True, "ts": d.get("ts"), "ahora": ahora, "items": out,
+                    "errores": d.get("errores") or [], "cuentas": d.get("cuentas") or []})
+
+
+@app.post("/pf-reclamos-visto")
+def pf_reclamos_visto():
+    yo = _recl_yo()
+    if not yo:
+        return jsonify({"ok": False, "error": "solo el dueño"}), 403
+    cid = str((request.get_json(silent=True) or {}).get("id") or "")
+    if not cid.isdigit():
+        return jsonify({"ok": False, "error": "reclamo inválido"}), 400
+
+    def _f(u):
+        if cid not in u["vistos"]:
+            u["vistos"] = (u["vistos"] + [cid])[-3000:]
+    _recl_st_mod(yo, _f)
+    return jsonify({"ok": True})
+
+
+@app.post("/pf-reclamos-accion")
+def pf_reclamos_accion():
+    """que = envio | fecha | mensaje. Solo sale cuando el dueño toca el botón."""
+    yo = _recl_yo()
+    if not yo:
+        return jsonify({"ok": False, "error": "solo el dueño"}), 403
+    b = request.get_json(silent=True) or {}
+    cid, cta_id, que = str(b.get("id") or ""), str(b.get("cta") or ""), str(b.get("que") or "")
+    cta = next((c for c in (_meli_cuentas(yo) or []) if str(c.get("user_id")) == cta_id), None)
+    if not cid.isdigit() or not cta or que not in ("envio", "fecha", "mensaje"):
+        return jsonify({"ok": False, "error": "datos inválidos"}), 400
+    tok = _meli_token(cta["clave"]) or ""
+    c, _h, e = _recl_req("GET", _RECL_ML + cid, tok)      # estado de AHORA, no el de la pantalla
+    if e or not isinstance(c, dict):
+        return jsonify({"ok": False, "error": e or "no pude leer el reclamo"}), 502
+    if c.get("status") != "opened":
+        return jsonify({"ok": False, "error": "Mercado Pago ya cerró este reclamo."}), 409
+    acts = [a.get("action") for p in (c.get("players") or []) if p.get("role") == "respondent"
+            for a in (p.get("available_actions") or [])]
+    hecho = {"ts": _time.time(), "que": que, "cta": cta_id}
+    if que == "mensaje":
+        txt = str(b.get("txt") or "").strip()
+        if not txt or len(txt) > 3000:
+            return jsonify({"ok": False, "error": "Escribí el mensaje (hasta 3.000 letras)."}), 400
+        rol = ("complainant" if "send_message_to_complainant" in acts
+               else "mediator" if "send_message_to_mediator" in acts else "")
+        if not rol:
+            return jsonify({"ok": False, "error": "Mercado Pago no permite escribir en este reclamo ahora."}), 409
+        _j, _h, e = _recl_req("POST", _RECL_ML + cid + "/actions/send-message", tok,
+                              json={"receiver_role": rol, "message": txt})
+        if e:
+            return jsonify({"ok": False, "error": e}), 502
+        return jsonify({"ok": True, "para": rol})
+    fecha = str(b.get("fecha") or "")
+    try:
+        f = _dt.date.fromisoformat(fecha)
+    except Exception:
+        return jsonify({"ok": False, "error": "Falta la fecha."}), 400
+    hoy = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(hours=3)).date()
+    correo = str(b.get("correo") or "").strip()[:60] or "Andreani"
+    if que == "envio":
+        tr = re.sub(r"\s+", "", str(b.get("tr") or ""))
+        if not re.fullmatch(r"[A-Za-z0-9\-]{5,40}", tr):
+            return jsonify({"ok": False, "error": "Revisá el número de seguimiento."}), 400
+        if f > hoy:
+            return jsonify({"ok": False, "error": "La fecha de envío no puede ser futura."}), 400
+        ya, _h, e = _recl_req("GET", _RECL_ML + cid + "/evidences", tok)
+        if e:
+            return jsonify({"ok": False, "error": e}), 502
+        esta = any(str(x.get("tracking_number") or "") == tr for x in (ya if isinstance(ya, list) else []))
+        if not esta and "add_shipping_evidence" not in acts:
+            return jsonify({"ok": False, "error": "Mercado Pago no permite cargar el envío en este reclamo ahora."}), 409
+        cuerpo = {"type": "shipping_evidence", "shipping_method": "mail", "shipping_company_name": correo,
+                  "tracking_number": tr, "date_shipped": fecha + "T12:00:00.000-03:00"}
+        hecho.update({"tr": tr, "correo": correo, "fecha": fecha})
+    else:
+        if f < hoy:
+            return jsonify({"ok": False, "error": "Elegí el día en que lo vas a despachar."}), 400
+        if "send_potential_shipping" not in acts:
+            return jsonify({"ok": False, "error": "Mercado Pago no permite avisar la fecha en este reclamo ahora."}), 409
+        esta = False
+        cuerpo = {"type": "handling_shipping_evidence", "shipping_method": "mail",
+                  "shipping_company_name": correo, "handling_date": fecha + "T12:00:00.000-03:00"}
+        hecho.update({"fecha": fecha, "correo": correo})
+    if not esta:
+        _j, _h, e = _recl_req("POST", _RECL_ML + cid + "/actions/evidences", tok, json=cuerpo)
+        if e:
+            return jsonify({"ok": False, "error": e}), 502
+    ver, _h, _e = _recl_req("GET", _RECL_ML + cid + "/evidences", tok)     # confirmado leyéndolo de MP
+    ver = ver if isinstance(ver, list) else []
+    conf = (any(str(x.get("tracking_number") or "") == hecho.get("tr") for x in ver) if que == "envio"
+            else any(str(x.get("handling_date") or "")[:10] == fecha for x in ver))
+    it = next((i for i in ((_recl_leer(_RECL_CACHE).get(yo) or {}).get("items") or []) if i["id"] == cid), None)
+    if it:
+        hecho["item"] = {k: v for k, v in it.items() if k != "acts"}
+    _recl_st_mod(yo, lambda u: u["hechos"].__setitem__(cid, hecho))
+    return jsonify({"ok": True, "confirmado": conf, "ya_estaba": esta})
+
+
+@app.get("/pf-reclamos-ui")
+def pf_reclamos_ui():
+    if not _recl_yo():
+        return Response("<h3 style='font-family:system-ui;color:#ccc;padding:40px'>Esta sección es solo del "
+                        "administrador.</h3>", status=403)
+    r = Response(_RECL_HTML, mimetype="text/html")
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+_RECL_HTML = r"""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reclamos</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Material+Symbols+Outlined"><style>
+*{box-sizing:border-box}body{margin:0;background:#080c15;color:#e6edf6;font:13.5px/1.45 system-ui,-apple-system,sans-serif}button,input,textarea,select{font:inherit}
+.w{max-width:1240px;margin:0 auto;padding:22px 26px 50px}.av{background:#1b2436;color:#aebbd0;font-size:12px;padding:7px 14px;text-align:center}
+.top{display:flex;align-items:center;gap:14px;margin-bottom:18px}.top h1{margin:0;font-size:23px}.top p{margin:2px 0 0;color:#8493a8;font-size:13px}.sp{flex:1}
+.k{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}.k button{background:#0e1521;border:1px solid #1a2333;border-radius:13px;padding:13px 16px;color:#8493a8;text-align:left;cursor:pointer;font-size:12.5px}.k button b{display:block;font-size:25px;color:#f1f5f9;line-height:1.15}.k .on{border-color:#2f7fe0;background:#0f1c30}.k .r b{color:#ff8b8b}.k .g b{color:#4ade9b}
+.bar{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}.in{background:#0a111c;border:1px solid #1e2b3d;color:#e6edf6;border-radius:10px;padding:10px 12px;outline:none;min-width:0}.in:focus{border-color:#2f7fe0}
+.b{border:1px solid #24344b;background:#111c2b;color:#cfdaea;border-radius:10px;padding:10px 15px;font-weight:650;cursor:pointer}.b.p{background:#137fec;border-color:#137fec;color:#fff}.b:disabled{opacity:.45;cursor:default}
+.g2{display:grid;grid-template-columns:390px 1fr;gap:16px;align-items:start}.li{display:flex;flex-direction:column;gap:8px}.c{background:#0e1521;border:1px solid #1a2333;border-radius:13px;padding:12px 14px;cursor:pointer}.c:hover{border-color:#2b3c57}.c.on{border-color:#2f7fe0;background:#0f1a2b}
+.f{display:flex;align-items:center;gap:8px}.c .n{font-weight:700;font-size:14.5px}.mu{color:#8493a8}.sm{font-size:12px}.t{font-size:11.5px;font-weight:700;border-radius:7px;padding:3px 8px;white-space:nowrap}.t.r{background:#3a1720;color:#ff9d9d}.t.a{background:#352712;color:#fbc365}.t.v{background:#0f2f25;color:#5fe0a8}.t.z{background:#1a2436;color:#a9b8ce}.t.u{background:#12284a;color:#8dc0ff}
+.d{background:#0e1521;border:1px solid #1a2333;border-radius:14px}.s{padding:17px 20px;border-bottom:1px solid #1a2333}.s:last-child{border:0}.s h3{margin:0 0 11px;font-size:14px}.d h2{margin:0;font-size:19px}
+.dt{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:14px}.dt span{display:block;color:#8493a8;font-size:12px}.dt b{font-weight:650}
+.fm{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:10px}.fm label{color:#8493a8;font-size:12px;display:block}.fm .in{width:100%;margin-top:4px;color-scheme:dark}
+.m{max-width:78%;background:#162136;border-radius:12px 12px 12px 3px;padding:9px 13px;margin-bottom:9px;width:fit-content}.m.y{background:#124a86;border-radius:12px 12px 3px 12px;margin-left:auto}.m i{display:block;font-style:normal;color:#93a4bc;font-size:11.5px;margin-top:3px}.ok{color:#5fe0a8;font-weight:650}
+.sw{display:flex;gap:9px;align-items:center;cursor:pointer;color:#cfdaea;font-size:13px}.sw i{width:36px;height:20px;border-radius:20px;background:#2a374c;position:relative;flex:none}.sw i:after{content:"";position:absolute;width:14px;height:14px;border-radius:50%;background:#fff;top:3px;left:3px;transition:left .15s}.sw.on i{background:#137fec}.sw.on i:after{left:19px}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#0f2f25;border:1px solid #1d6b50;color:#8ff0c6;padding:11px 18px;border-radius:11px;font-weight:650;display:none}
+@media(max-width:900px){.g2,.k,.dt,.fm{grid-template-columns:1fr 1fr}.g2{grid-template-columns:1fr}}
+.t.w{background:#fff;color:#0b1220}.ct{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:700;font-style:normal;border:1px solid;border-radius:999px;padding:3px 10px;white-space:nowrap}.ct i{width:7px;height:7px;border-radius:50%}.dt em{margin-top:2px;margin-left:-3px;font-size:11.5px!important}.dt{grid-template-columns:1.7fr 1.2fr 1.4fr .8fr!important}.sg{display:flex;background:#0b111c;border:1px solid #1a2333;border-radius:12px;padding:3px}.sg button{border:0;background:transparent;color:#8493a8;font-weight:700;font-size:13px;padding:7px 14px;border-radius:9px;cursor:pointer}.sg .on{background:#2563eb;color:#fff}
+
+
+body{font-family:Inter,system-ui,sans-serif;background:radial-gradient(820px 820px at 4% 18%,rgba(37,70,170,.42),transparent 70%),radial-gradient(700px 700px at 104% 62%,rgba(88,48,170,.40),transparent 70%),radial-gradient(620px 520px at 48% 108%,rgba(16,110,86,.30),transparent 70%),#090b14;background-attachment:fixed;min-height:100vh}
+.av{display:none}.top h1{font-size:30px;font-weight:800;letter-spacing:-.02em;color:#f4f7fb}.top p{font-size:14px;color:#94a3b8}.w{padding:28px 24px 60px}
+.k{gap:18px;margin:24px 0 26px;perspective:1300px}
+.k button{border-radius:22px;padding:19px 21px;color:#bfdbfe;font-weight:700;font-size:13px;border:1px solid rgba(147,197,253,.28);background:linear-gradient(160deg,rgba(37,99,235,.32),rgba(11,17,30,.75) 58%);box-shadow:inset 0 1px 0 rgba(255,255,255,.13),0 30px 50px -24px rgba(37,99,235,.6),0 16px 30px -16px rgba(0,0,0,.8);transform:rotateX(9deg) rotateY(-6deg);transition:transform .5s cubic-bezier(.2,.75,.2,1)}
+.k button b{font-size:42px;font-weight:900;letter-spacing:-.03em;color:#fff;margin-bottom:7px}
+.k button:nth-child(2){color:#fecdd3;border-color:rgba(251,113,133,.32);background:linear-gradient(160deg,rgba(225,29,72,.32),rgba(11,17,30,.75) 58%);box-shadow:inset 0 1px 0 rgba(255,255,255,.13),0 30px 50px -24px rgba(225,29,72,.5),0 16px 30px -16px rgba(0,0,0,.8);transform:rotateX(9deg) rotateY(-2deg)}
+.k button:nth-child(3){color:#ddd6fe;border-color:rgba(196,181,253,.3);background:linear-gradient(160deg,rgba(109,93,252,.32),rgba(11,17,30,.75) 58%);box-shadow:inset 0 1px 0 rgba(255,255,255,.13),0 30px 50px -24px rgba(109,93,252,.55),0 16px 30px -16px rgba(0,0,0,.8);transform:rotateX(9deg) rotateY(2deg)}
+.k button:nth-child(4){color:#a7f3d0;border-color:rgba(110,231,183,.3);background:linear-gradient(160deg,rgba(16,150,110,.32),rgba(11,17,30,.75) 58%);box-shadow:inset 0 1px 0 rgba(255,255,255,.13),0 30px 50px -24px rgba(16,185,129,.5),0 16px 30px -16px rgba(0,0,0,.8);transform:rotateX(9deg) rotateY(6deg)}
+.k button.on:first-child{background:linear-gradient(160deg,rgba(37,99,235,.45),rgba(11,17,30,.75) 62%)}.k button:hover,.k button.on{transform:translateY(-4px)}.k button.on{outline:2px solid rgba(147,197,253,.6);outline-offset:2px}
+.in{background:rgba(11,17,30,.6);border:1px solid rgba(148,163,184,.18);border-radius:12px;box-shadow:inset 0 2px 6px rgba(0,0,0,.4)}
+.b{border-radius:12px;font-weight:700;font-size:13px;background:linear-gradient(180deg,rgba(30,41,64,.95),rgba(15,23,42,.95));border:1px solid rgba(148,163,184,.22);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 3px 0 rgba(2,6,16,.9);transition:transform .15s}
+.b.p{background:linear-gradient(180deg,#3b82f6,#2563eb);border-color:#3b82f6;box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 3px 0 #1e3a8a,0 12px 24px -10px rgba(37,99,235,.9)}.b:active{transform:translateY(2px)}
+.c{border-radius:18px;padding:14px 16px;border:1px solid rgba(148,163,184,.16);background:linear-gradient(160deg,rgba(30,41,64,.62),rgba(11,17,30,.72));box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 5px 0 -1px rgba(2,6,16,.9),0 16px 26px -16px rgba(0,0,0,.9);transition:transform .25s}.li{gap:12px}.c:hover{transform:translateY(-3px)}
+.c.on{border-color:rgba(96,165,250,.75);background:linear-gradient(160deg,rgba(37,99,235,.34),rgba(11,17,30,.85));box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 0 0 3px rgba(59,130,246,.18),0 14px 30px -14px rgba(37,99,235,.95)}
+.d{border-radius:24px;border:1px solid rgba(147,197,253,.2);background:linear-gradient(165deg,rgba(37,70,150,.22),rgba(11,17,30,.74) 45%);box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 34px 70px -34px rgba(37,99,235,.5),0 18px 40px -20px rgba(0,0,0,.8)}
+.s{border-color:rgba(148,163,184,.12);padding:20px 24px}.d h2{font-weight:800;letter-spacing:-.01em;font-size:21px}.t{border-radius:999px;padding:4px 10px}
+.m{background:rgba(30,41,64,.85)}.m.y{background:linear-gradient(180deg,#2563eb,#1d4ed8)}.m.y i{color:#dbeafe}
+
+a.b{text-decoration:none;display:inline-block}.nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.er{background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.35);color:#fecdd3;border-radius:14px;padding:11px 14px;margin-bottom:14px}.toast{max-width:640px;z-index:9}.toast.mal{background:#3a1720;border-color:#8f2f45;color:#ffc9d2}.k button:nth-child(2) b{color:#ff8b8b}.k button:nth-child(4) b{color:#4ade9b}.d{position:sticky;top:18px;max-height:calc(100vh - 36px);overflow:auto}.m{overflow-wrap:anywhere}.dt b{overflow-wrap:anywhere}
+@media(max-width:900px){.d{position:static;max-height:none}.dt{grid-template-columns:1fr 1fr!important}}</style></head><body><div class="w"><div class="top"><div style="width:46px;height:46px;border-radius:12px;background:linear-gradient(160deg,#12233b,#0c1626);border:1px solid #1d3350;display:flex;align-items:center;justify-content:center;flex:none"><span class="material-symbols-outlined" style="color:#5aa2f5;font-size:24px">gavel</span></div><div><h1>Reclamos</h1><p>Mercado Pago y Mercado Libre, de todas tus cuentas, con su orden y su envío.</p></div><span class="sp"></span><span class="mu sm" id="hs"></span><button class="b" id="act" onclick="cargar(1)">Actualizar</button></div>
+<div class="k" id="k"></div><div id="er"></div><div class="bar"><input class="in" id="q" style="flex:1" placeholder="Buscar por orden, nombre, seguimiento o número de venta" oninput="L()"><div class="sg" id="sg"></div><select class="in" id="ct" onchange="prim();L()"><option value="">Todas las cuentas</option></select><button class="b p" id="todos" onclick="todos()" disabled>Envíos al día</button></div>
+<div class="g2"><div class="li" id="l"><div class="mu" style="padding:20px">Trayendo tus reclamos…</div></div><div class="d" id="d"><div class="s mu">Un momento…</div></div></div></div><div class="toast" id="t"></div><script>var R=[],F='',S='',V='p',COL=['#60a5fa','#c4b5fd','#fbbf24','#5eead4','#f9a8d4'],CC={},AH=0,BOR={},CONF=false,OCUP=false;
+function $(i){return document.getElementById(i)}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function T(x,mal){var t=$('t');t.textContent=x;t.className='toast'+(mal?' mal':'');t.style.display='block';clearTimeout(T.z);T.z=setTimeout(function(){t.style.display='none'},mal?9000:3500)}
+function plata(n){return n==null?'':'$'+Number(n).toLocaleString('es-AR',{maximumFractionDigits:2})}
+function dia(d){return new Date(new Date(d).getTime()-108e5).toISOString().slice(0,10)}
+function hora(d){return new Date(d).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'America/Argentina/Buenos_Aires'})}
+function corta(d){return d?new Date(d).toLocaleDateString('es-AR',{day:'numeric',month:'short',timeZone:'America/Argentina/Buenos_Aires'}):''}
+function dmy(s){return s?s.split('-').reverse().join('/'):''}
+function hoy(){return dia(Date.now())}
+function dd(r){if(!r.vence)return 99;if(new Date(r.vence)<Date.now())return -1;return Math.round((Date.parse(dia(r.vence))-Date.parse(hoy()))/864e5)}
+function vt(r){var n=dd(r);return n==99?(r.responder?'Sin responder':'Sin plazo'):n<0?'Vencido':n==0?'Vence hoy '+hora(r.vence):n==1?'Vence mañana '+hora(r.vence):'Vence '+corta(r.vence)}
+function pend(r){return r.estado!='c'}
+function puede(r,a){return (r.acts||[]).indexOf(a)>=0}
+var P={ur:function(r){return pend(r)&&dd(r)<2},sin:function(r){return pend(r)&&r.responder},li:function(r){return pend(r)&&r.tr&&puede(r,'add_shipping_evidence')}};
+function tit(r){return r.orden||('Venta '+r.venta)}
+function sel(){return R.filter(function(r){return r.id==S})[0]}
+function cta(r){var c=CC[r.cta]||'#93a3b8';return '<span class="ct" style="color:'+c+';border-color:'+c+'55"><i style="background:'+c+'"></i>'+(r.tipo=='payment'?'Mercado Pago':'Mercado Libre')+' · '+esc(r.cuenta)+'</span>'}
+function col(r){var n=dd(r);return !pend(r)?'#34d399':r.nuevo?'#fff':n<1?'#fb7185':n==1?'#fbbf24':'#475569'}
+function env(r){var h=r.hecho||{};if(r.cerrado)return '<span class="t '+(r.cierre=='contra'?'r':'v')+'">'+(r.cierre=='favor'?'Cerrado a tu favor':r.cierre=='contra'?'Cerrado a favor del cliente':'Cerrado')+'</span>';if(h.que=='envio'||(r.envios||[]).some(function(e){return e.tr}))return '<span class="t v">Envío cargado</span>';if(h.que=='fecha')return '<span class="t u">Avisado: sale el '+dmy(h.fecha)+'</span>';return r.tr?'<span class="t u">Despachado'+(puede(r,'add_shipping_evidence')?', falta cargarlo':'')+'</span>':'<span class="t z">Sin despachar</span>'}
+function K(){var a=[['','Pendientes',R.filter(pend).length],['ur','Vencen hoy o mañana',R.filter(P.ur).length],['sin','Esperan tu respuesta',R.filter(P.sin).length],['li','Ya despachados, listos para cargar',R.filter(P.li).length]];
+ $('k').innerHTML=a.map(function(x){return '<button class="'+(V=='p'&&F==x[0]?'on':'')+'" onclick="V=\'p\';F=\''+x[0]+'\';prim();L()"><b>'+x[2]+'</b>'+x[1]+'</button>'}).join('');
+ var n=a[3][2],b=$('todos');if(!OCUP){b.textContent=n?(CONF?'Tocá de nuevo para cargar '+n:'Cargar los '+n+' envíos listos'):'Envíos al día';b.disabled=!n}
+ var o=R.filter(function(r){return !pend(r)}).length;$('sg').innerHTML=[['p','Pendientes',R.length-o],['c','Completados',o]].map(function(x){return '<button class="'+(V==x[0]?'on':'')+'" onclick="V=\''+x[0]+'\';F=\'\';prim();L()">'+x[1]+' '+x[2]+'</button>'}).join('')}
+function vis(){var q=$('q').value.toLowerCase().trim(),c=$('ct').value;return R.filter(function(r){return pend(r)==(V=='p')&&(!F||P[F](r))&&(!c||r.cta==c)&&(!q||[r.orden,r.nombre,r.venta,r.tr,r.id,r.hecho&&r.hecho.tr].join(' ').toLowerCase().indexOf(q)>=0)}).sort(function(a,b){if(V=='c')return ((b.hecho||{}).ts||0)-((a.hecho||{}).ts||0);return (b.nuevo?1:0)-(a.nuevo?1:0)||(a.vence?Date.parse(a.vence):9e15)-(b.vence?Date.parse(b.vence):9e15)||Date.parse(b.creado)-Date.parse(a.creado)})}
+function prim(){var v=vis();S=v.length?v[0].id:''}
+function ab(id){S=id;var r=sel();if(r&&r.nuevo){r.nuevo=false;fetch('/pf-reclamos-visto',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id})})}L()}
+function L(){var v=vis();$('l').innerHTML=v.map(function(r){var n=dd(r);return '<div class="c'+(r.id==S?' on':'')+'" style="border-left:4px solid '+col(r)+'" onclick="ab(\''+r.id+'\')"><div class="f"><span class="n">'+esc(tit(r))+'</span><span class="nm">'+esc(r.orden?r.nombre:'')+'</span><span class="sp"></span><span class="t '+(!pend(r)?'v':r.nuevo?'w':n<1?'r':n==1?'a':'z')+'">'+(!pend(r)?'Completado':r.nuevo?'NUEVO':vt(r))+'</span></div><div class="mu" style="margin:5px 0 8px">'+(r.orden?'':esc(r.nombre)+(r.nombre?' · ':''))+esc(r.motivo)+(r.etapa=='dispute'?' · en mediación':'')+'</div><div class="f">'+env(r)+'<span class="sp"></span><b class="sm">'+plata(r.monto)+'</b></div><div style="margin-top:9px">'+cta(r)+'</div></div>'}).join('')||'<div class="mu" style="padding:20px">No hay reclamos con ese filtro.</div>';K();D()}
+function guardar(){if(D.id&&$('tx'))BOR[D.id]={tx:$('tx').value,tr:$('tr')&&$('tr').value,fe:$('fe')&&$('fe').value,co:$('co')&&$('co').value}}
+function D(){guardar();var r=sel(),d=$('d');D.id=r?r.id:'';if(!r){d.innerHTML='<div class="s mu">Elegí un reclamo de la lista.</div>';return}
+ var b=BOR[r.id]||{},h=r.hecho||{},E='';
+ var cargados=(r.envios||[]).filter(function(e){return e.tr||e.fecha});
+ if(!cargados.length&&h.que=='envio')cargados=[h];
+ cargados.forEach(function(e){E+='<div class="ok">Envío cargado en el reclamo</div><div style="margin-top:6px">'+esc(e.correo)+' '+esc(e.tr||'sin número')+(e.fecha?' · enviado el '+dmy(e.fecha):'')+'</div>'});
+ if(h.que=='envio'&&h.ts)E+='<div class="mu" style="margin-top:4px">Lo cargaste desde acá el '+corta(h.ts*1000)+', '+hora(h.ts*1000)+'</div>';
+ if(!pend(r)&&!r.cerrado)E+='<div class="mu" style="margin-top:6px">Falta que resuelva Mercado Pago. Si piden algo más, vuelve solo a Pendientes.</div>';
+ var pe=puede(r,'add_shipping_evidence'),pf=puede(r,'send_potential_shipping');
+ if(pend(r)&&(pe||pf)){E+=(E?'<div style="height:14px"></div>':'')+'<div class="mu" style="margin-bottom:11px">'+(r.tr?'Lo tomé de la orden. Revisalo y cargalo.':'La orden todavía no tiene seguimiento. Si ya salió, escribilo acá. Si no, avisá qué día lo despachás.')+'</div><div class="fm"><label>Correo<input class="in" id="co" value="'+esc(b.co||r.correo||'Andreani')+'"></label><label>Número de seguimiento<input class="in" id="tr" value="'+esc(b.tr!=null?b.tr:(r.tr||''))+'" placeholder="Todavía sin seguimiento"></label><label>Fecha de envío<input class="in" id="fe" type="date" value="'+esc(b.fe||r.fecha||'')+'"></label></div><div class="f" style="margin-top:14px;flex-wrap:wrap">'+(pe?'<button class="b p" onclick="car(this)">Cargar envío en el reclamo</button>':'')+(pf&&!r.tr?'<button class="b" onclick="avi(this)">Avisar que lo despacho ese día</button>':'')+'</div>'}
+ else if(!E)E='<div class="mu">'+(r.tr?esc(r.correo)+' '+esc(r.tr)+' · enviado el '+dmy(r.fecha)+'. ':'')+'Mercado Pago no está pidiendo el envío en este reclamo.</div>';
+ var esc1=puede(r,'send_message_to_complainant')||puede(r,'send_message_to_mediator'),med=!puede(r,'send_message_to_complainant')&&esc1;
+ d.innerHTML='<div class="s"><div class="f"><h2>'+esc(tit(r))+(r.nombre?' · '+esc(r.nombre):'')+'</h2><span class="sp"></span>'+(r.tipo=='payment'?'<a class="b" target="_blank" rel="noopener" href="https://www.mercadopago.com.ar/received_claims/'+r.id+'">Abrir en Mercado Pago</a>':'')+'</div><div class="mu" style="margin-top:4px">'+esc(r.motivo)+' · '+(pend(r)?vt(r).toLowerCase():'completado')+' · reclamo '+r.id+'</div><div class="dt"><div><span>Cuenta</span>'+cta(r).replace('<span','<em').replace(/<\/span>$/,'</em>')+'</div><div><span>Número de venta</span><b>'+esc(r.venta)+'</b></div><div><span>Compró</span><b>'+(r.compro?dmy(dia(r.compro)):'')+' · '+plata(r.monto)+'</b></div><div><span>Pedido</span><b>'+esc(r.pedido||'')+'</b></div></div></div><div class="s"><h3>Envío</h3>'+E+'</div><div class="s"><h3>Conversación</h3>'+(r.falla?'<div class="er">No pude leer todo: '+esc(r.falla)+'</div>':'')+((r.msgs||[]).map(function(m){var y=m.de=='respondent';return '<div class="m '+(y?'y':'')+'">'+esc(m.txt).replace(/\n/g,'<br>')+(m.adj?'<br><small>'+m.adj+' archivo'+(m.adj>1?'s':'')+' adjunto'+(m.adj>1?'s':'')+'</small>':'')+'<i>'+(y?'':m.de=='mediator'?'Mercado Pago · ':'')+corta(m.f)+', '+hora(m.f)+'</i></div>'}).join('')||'<div class="mu" style="margin-bottom:11px">Sin mensajes.</div>')+(esc1?'<div class="f" style="align-items:stretch;margin-top:12px"><textarea class="in" id="tx" rows="3" maxlength="3000" style="flex:1;resize:vertical" placeholder="'+(med?'Escribile a Mercado Pago (mediador)':'Escribile al cliente')+'">'+esc(b.tx||'')+'</textarea><button class="b p" onclick="msg(this)">Enviar</button></div>':'<div class="mu">En este momento Mercado Pago no permite escribir acá.</div>')+'</div>'}
+function acc(r,o){o.id=r.id;o.cta=r.cta;return fetch('/pf-reclamos-accion',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)}).then(function(x){return x.json()}).catch(function(){return {ok:false,error:'Se cortó la conexión. Actualizá y fijate si quedó cargado antes de repetir.'}})}
+function esp(b,t){b.disabled=true;b.textContent=t}
+function hecho(r,o,j){r.estado='c';r.nuevo=false;r.hecho={ts:Date.now()/1000,que:o.que,tr:o.tr,correo:o.correo,fecha:o.fecha};delete BOR[r.id]}
+function car(b){var r=sel(),o={que:'envio',tr:$('tr').value.trim(),fecha:$('fe').value,correo:$('co').value.trim()};if(!o.tr||!o.fecha){T('Falta el seguimiento o la fecha',1);return}esp(b,'Cargando…');acc(r,o).then(function(j){if(!j.ok){T(j.error,1);L();return}hecho(r,o,j);D.id='';if(S==r.id)prim();L();T(j.confirmado?tit(r)+': envío cargado en Mercado Pago. Pasó a Completados':tit(r)+': Mercado Pago lo aceptó, pero todavía no lo muestra. Revisalo en un rato',!j.confirmado)})}
+function avi(b){var r=sel(),o={que:'fecha',fecha:$('fe').value,correo:$('co').value.trim()};if(!o.fecha){T('Poné en Fecha de envío el día que lo despachás',1);return}esp(b,'Avisando…');acc(r,o).then(function(j){if(!j.ok){T(j.error,1);L();return}hecho(r,o,j);D.id='';if(S==r.id)prim();L();T(tit(r)+': avisado')})}
+function msg(b){var r=sel(),v=$('tx').value.trim();if(!v)return;esp(b,'Enviando…');acc(r,{que:'mensaje',txt:v}).then(function(j){if(!j.ok){T(j.error,1);b.disabled=false;b.textContent='Enviar';return}r.msgs.push({de:'respondent',txt:v,f:new Date().toISOString()});r.responder=false;if(S==r.id&&$('tx'))$('tx').value='';BOR[r.id]={};L();T('Mensaje enviado')})}
+function todos(){if(OCUP)return;var a=R.filter(P.li);if(!a.length)return;if(!CONF){CONF=true;K();setTimeout(function(){CONF=false;K()},6000);return}CONF=false;OCUP=true;var ok=0,i=0,b=$('todos');b.disabled=true;(function sig(){if(i>=a.length){fin();return}var r=a[i++],o={que:'envio',tr:r.tr,fecha:r.fecha,correo:r.correo||'Andreani'};b.textContent='Cargando '+i+' de '+a.length+'…';acc(r,o).then(function(j){if(!j.ok){fin(tit(r)+': '+j.error);return}ok++;hecho(r,o,j);sig()})})();function fin(er){OCUP=false;D.id='';prim();L();T(ok+' envíos cargados'+(er?'. Frené en '+er:''),!!er)}}
+function cargar(fresco){var b=$('act');b.disabled=true;b.textContent='Actualizando…';return fetch('/pf-reclamos'+(fresco?'?fresco=1':'')).then(function(x){return x.json()}).then(function(j){if(!j.ok)throw new Error(j.error);if(OCUP)return;R=j.items;var c=$('ct').value;$('ct').innerHTML='<option value="">Todas las cuentas</option>'+j.cuentas.map(function(x,i){CC[x.id]=COL[i%COL.length];return '<option value="'+esc(x.id)+'">'+esc(x.nick)+'</option>'}).join('');$('ct').value=c;$('er').innerHTML=j.errores.length?'<div class="er">No pude leer: '+esc(j.errores.join(' | '))+'</div>':'';if(!sel())prim();var fo=document.activeElement&&/^(tx|tr|fe|co)$/.test(document.activeElement.id);if(fo){K()}else L();$('hs').textContent='Actualizado '+hora(j.ts*1000)}).catch(function(e){$('er').innerHTML='<div class="er">No pude traer los reclamos: '+esc(e.message)+'</div>'}).then(function(){b.disabled=false;b.textContent='Actualizar'})}
+cargar();setInterval(function(){if(!document.hidden)cargar()},120000);
+</script></body></html>"""
 
 
 @app.get("/pf-mp-cargos")
