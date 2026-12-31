@@ -8612,11 +8612,17 @@ def pf_reclamos_accion():
         if "send_potential_shipping" not in acts:
             return jsonify({"ok": False, "error": "Mercado Pago no permite avisar la fecha en este reclamo ahora."}), 409
         esta = False
-        cuerpo = {"type": "handling_shipping_evidence", "shipping_method": "mail",
-                  "shipping_company_name": correo, "handling_date": fecha + "T12:00:00.000-03:00"}
+        # 31-12-2026: SOLO type + handling_date corta (doc de ML). Con correo/metodo de envio da 400.
+        cuerpo = {"type": "handling_shipping_evidence", "handling_date": fecha}
         hecho.update({"fecha": fecha, "correo": correo})
     if not esta:
         _j, _h, e = _recl_req("POST", _RECL_ML + cid + "/actions/evidences", tok, json=cuerpo)
+        if e and _h == 400 and que == "fecha":     # la doc acepta tambien la fecha larga
+            _v, _h2, _e2 = _recl_req("GET", _RECL_ML + cid + "/evidences", tok)
+            if not _e2 and not any(str(x.get("handling_date") or "")[:10] == fecha
+                                   for x in (_v if isinstance(_v, list) else [])):
+                cuerpo["handling_date"] = fecha + "T12:00:00.000-0300"
+                _j, _h, e = _recl_req("POST", _RECL_ML + cid + "/actions/evidences", tok, json=cuerpo)
     # Mercado Pago a veces lo guarda y contesta error igual: antes de avisar un error, se relee
     conf = False
     for i in range(3 if e else 1):
@@ -8717,7 +8723,7 @@ function vis(){var q=$('q').value.toLowerCase().trim(),c=$('ct').value;return R.
 function prim(){var v=vis();S=v.length?v[0].id:''}
 function ab(id){S=id;var r=sel();if(r&&r.nuevo){r.nuevo=false;fetch('/pf-reclamos-visto',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id})})}L()}
 function L(){var v=vis();$('l').innerHTML=v.map(function(r){var n=dd(r);return '<div class="c'+(r.id==S?' on':'')+'" style="border-left:4px solid '+col(r)+'" onclick="ab(\''+r.id+'\')"><div class="f"><span class="n">'+esc(tit(r))+'</span><span class="nm">'+esc(r.orden?r.nombre:'')+'</span><span class="sp"></span><span class="t '+(!pend(r)?'v':r.nuevo?'w':n<1?'r':n==1?'a':'z')+'">'+(!pend(r)?'Completado':r.nuevo?'NUEVO':vt(r))+'</span></div><div class="mu" style="margin:5px 0 8px">'+(r.orden?'':esc(r.nombre)+(r.nombre?' · ':''))+esc(r.motivo)+(r.etapa=='dispute'?' · en mediación':'')+'</div><div class="f">'+env(r)+'<span class="sp"></span><b class="sm">'+plata(r.monto)+'</b></div><div style="margin-top:9px">'+cta(r)+'</div></div>'}).join('')||'<div class="mu" style="padding:20px">No hay reclamos con ese filtro.</div>';K();D()}
-function guardar(){if(D.id&&$('tx'))BOR[D.id]={tx:$('tx').value,tr:$('tr')&&$('tr').value,fe:$('fe')&&$('fe').value,co:$('co')&&$('co').value}}
+function guardar(){if(D.id&&($('tx')||$('fe')))BOR[D.id]={tx:$('tx')&&$('tx').value,tr:$('tr')&&$('tr').value,fe:$('fe')&&$('fe').value,co:$('co')&&$('co').value}}
 function D(){guardar();var r=sel(),d=$('d');D.id=r?r.id:'';if(!r){d.innerHTML='<div class="s mu">Elegí un reclamo de la lista.</div>';return}
  var b=BOR[r.id]||{},h=r.hecho||{},E='';
  var cargados=(r.envios||[]).filter(function(e){return e.tr||e.fecha});
