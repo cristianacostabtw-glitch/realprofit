@@ -47771,7 +47771,7 @@ def aviso_venta_nuevas(clave):
 # el pack completo son 2 unidades (1 NAD+ y 1 Óxido).
 # Base = informe de ventas de Shopify al pedido #15670: NAD+ 31.750 + Óxido 2.137 + pack 593 x 2 +
 # otros 20. Desde ahí se suman los pedidos nuevos con since_id: cada pedido se cuenta una sola vez
-# y el número nunca baja.
+# y el número nunca baja. MercadoLibre se suma desde el 31-12 a la noche (_potes_ml).
 _POTES_ARCH = DATA_DIR / "potes_noxalab.json"
 _POTES_BASE = {"total": 35093, "ult_id": 19106199142560}
 _POTES_TIENDA = "vmin8h-4y.myshopify.com"
@@ -47802,6 +47802,54 @@ def _potes_de(o) -> int:
     return n
 
 
+def _potes_ml(d, email) -> bool:
+    """Suma a d["total"] las ventas nuevas de MercadoLibre (todas las cuentas), en unidades: el pack
+    x3 son 3 y el combo NAD+ + Óxido son 2, igual que el stock. Cuenta desde la primera vez que
+    corre (la base es solo de Shopify) y cada orden una sola vez (ml_ids). Devuelve si cambió algo."""
+    ahora = _dt.datetime.utcnow()
+    if not d.get("ml_desde"):
+        d["ml_desde"] = ahora.strftime("%Y-%m-%dT%H:%M:%S")
+        d["ml_ids"] = []
+        return True
+    # se mira 2 días para atrás por si una orden se pagó más tarde; nunca antes de ml_desde
+    corte = max(d["ml_desde"], (ahora - _dt.timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%S"))
+    ids = list(d.get("ml_ids") or [])
+    vistos, cambio = set(ids), False
+    for c in _meli_cuentas(email):
+        try:
+            tk = _meli_token(c["clave"])
+            if not tk or not c.get("user_id"):
+                continue
+            for off in range(0, 500, 50):
+                r = requests.get("%s/orders/search" % MELI_API, headers={"Authorization": "Bearer " + tk},
+                                 params={"seller": c["user_id"], "sort": "date_desc", "limit": 50,
+                                         "offset": off}, timeout=8)
+                r.raise_for_status()
+                res = r.json().get("results") or []
+                viejas = False
+                for o in res:
+                    u = _stk_cuando(o.get("date_created"))[1]
+                    if not u or u < corte:
+                        viejas = True
+                        continue
+                    oid = str(o.get("id") or "")
+                    if not oid or oid in vistos or str(o.get("status") or "").lower() != "paid":
+                        continue
+                    its = [i for i in (o.get("order_items") or [])
+                           if "noxa" in str((i.get("item") or {}).get("title") or "").lower()]
+                    q = _stk_ord_ml(dict(o, order_items=its)).get("q") or {}
+                    d["total"] += int(q.get("__ml__") or 0) + int(q.get("__ml_on__") or 0)
+                    vistos.add(oid)
+                    ids.append(oid)
+                    cambio = True
+                if viejas or len(res) < 50:
+                    break
+        except Exception as ex:
+            print("[potes ml] %s: %s" % (type(ex).__name__, str(ex)[:160]), flush=True)
+    d["ml_ids"] = ids[-3000:]
+    return cambio
+
+
 def _potes_actualizar():
     import fcntl
     with open(str(_POTES_ARCH) + ".lock", "w") as lf:
@@ -47809,8 +47857,8 @@ def _potes_actualizar():
             fcntl.flock(lf.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             return                                   # lo está haciendo el otro worker
-        tk = next((v for v in _shop_tokens().values()
-                   if isinstance(v, dict) and v.get("shop") == _POTES_TIENDA), None)
+        em, tk = next(((k, v) for k, v in _shop_tokens().items()
+                       if isinstance(v, dict) and v.get("shop") == _POTES_TIENDA), (None, None))
         if not tk:
             raise RuntimeError("NoxaLab no está conectada")
         d = _potes_leer()
@@ -47827,7 +47875,7 @@ def _potes_actualizar():
                 d["ult_id"] = max(int(d["ult_id"]), int(o["id"]))
             if len(os_) < 250:
                 break
-        if d["ult_id"] != antes:
+        if _potes_ml(d, em) or d["ult_id"] != antes:
             tmp = Path(str(_POTES_ARCH) + ".tmp")
             tmp.write_text(_json.dumps(d), encoding="utf-8")
             _os.replace(str(tmp), str(_POTES_ARCH))
