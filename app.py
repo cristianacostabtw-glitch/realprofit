@@ -47802,6 +47802,61 @@ def _potes_de(o) -> int:
     return n
 
 
+def _potes_ml_hist(d, email) -> bool:
+    """Una sola vez: suma lo vendido en MercadoLibre ANTES de ml_desde (Cristian 31-12, las 3 cuentas).
+    Va de a 4 páginas por consulta para no trabar el worker; el total sube recién al terminar todas."""
+    if d.get("mlh_ok") or not d.get("ml_desde"):
+        return False
+    h = d.setdefault("mlh", {"hechas": {}, "off": 0, "n": 0, "u": 0, "ids": []})
+    vistos, cambio = set(h["ids"]), False
+    try:
+        for _ in range(4):
+            c = next((x for x in _meli_cuentas(email) if x["clave"] not in h["hechas"]), None)
+            if c is None:
+                if h["hechas"]:
+                    sm = sum(int(v["u"]) for v in h["hechas"].values())
+                    d["total"] += sm
+                    d["mlh_ok"] = {"sumadas": sm, "cuentas": list(h["hechas"].values())}
+                    d.pop("mlh", None)
+                    print("[potes hist] listo: +%d %s" % (sm, d["mlh_ok"]["cuentas"]), flush=True)
+                return True
+            tk = _meli_token(c["clave"])
+            if not tk or not c.get("user_id"):
+                raise RuntimeError("sin token: %s" % c.get("nick"))
+            r = requests.get("%s/orders/search" % MELI_API, headers={"Authorization": "Bearer " + tk},
+                             params={"seller": c["user_id"], "sort": "date_desc", "limit": 50,
+                                     "offset": h["off"]}, timeout=8)
+            r.raise_for_status()
+            res = r.json().get("results") or []
+            for o in res:
+                oid, u = str(o.get("id") or ""), _stk_cuando(o.get("date_created"))[1]
+                if (not oid or oid in vistos or not u or u >= d["ml_desde"]
+                        or str(o.get("status") or "").lower() != "paid"):
+                    continue
+                k = _potes_ml_u(o)
+                vistos.add(oid)
+                h["ids"].append(oid)
+                h["u"] += k
+                h["n"] += 1 if k else 0
+            h["off"] += 50
+            cambio = True
+            if len(res) < 50:
+                h["hechas"][c["clave"]] = {"nick": c.get("nick"), "ventas": h["n"], "u": h["u"]}
+                h.update(off=0, n=0, u=0, ids=[])
+                vistos = set()
+    except Exception as ex:
+        print("[potes hist] %s: %s" % (type(ex).__name__, str(ex)[:160]), flush=True)
+    return cambio
+
+
+def _potes_ml_u(o) -> int:
+    """Unidades NoxaLab de una venta de ML (mismo criterio que el stock)."""
+    its = [i for i in (o.get("order_items") or [])
+           if "noxa" in str((i.get("item") or {}).get("title") or "").lower()]
+    q = _stk_ord_ml(dict(o, order_items=its)).get("q") or {}
+    return int(q.get("__ml__") or 0) + int(q.get("__ml_on__") or 0)
+
+
 def _potes_ml(d, email) -> bool:
     """Suma a d["total"] las ventas nuevas de MercadoLibre (todas las cuentas), en unidades: el pack
     x3 son 3 y el combo NAD+ + Óxido son 2, igual que el stock. Cuenta desde la primera vez que
@@ -47835,10 +47890,7 @@ def _potes_ml(d, email) -> bool:
                     oid = str(o.get("id") or "")
                     if not oid or oid in vistos or str(o.get("status") or "").lower() != "paid":
                         continue
-                    its = [i for i in (o.get("order_items") or [])
-                           if "noxa" in str((i.get("item") or {}).get("title") or "").lower()]
-                    q = _stk_ord_ml(dict(o, order_items=its)).get("q") or {}
-                    d["total"] += int(q.get("__ml__") or 0) + int(q.get("__ml_on__") or 0)
+                    d["total"] += _potes_ml_u(o)
                     vistos.add(oid)
                     ids.append(oid)
                     cambio = True
@@ -47875,7 +47927,8 @@ def _potes_actualizar():
                 d["ult_id"] = max(int(d["ult_id"]), int(o["id"]))
             if len(os_) < 250:
                 break
-        if _potes_ml(d, em) or d["ult_id"] != antes:
+        ml, mh = _potes_ml(d, em), _potes_ml_hist(d, em)
+        if ml or mh or d["ult_id"] != antes:
             tmp = Path(str(_POTES_ARCH) + ".tmp")
             tmp.write_text(_json.dumps(d), encoding="utf-8")
             _os.replace(str(tmp), str(_POTES_ARCH))
