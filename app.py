@@ -47764,5 +47764,90 @@ def aviso_venta_nuevas(clave):
 
 
 
+# ═══════════════════ CONTADOR DE POTES (página oculta de NoxaLab) ═══════════════════
+# 31-12: Cristian quiere una página tipo Bloom ("road to a billion cans") con los potes vendidos
+# subiendo en tiempo real. Público a propósito: devuelve SOLO el total de potes, nada más.
+# Cuenta TODO lo que sale (regalos, upsells y bundles) menos el ebook y el seguro de envío;
+# el pack completo son 2 unidades (1 NAD+ y 1 Óxido).
+# Base = informe de ventas de Shopify al pedido #15670: NAD+ 31.750 + Óxido 2.137 + pack 593 x 2 +
+# otros 20. Desde ahí se suman los pedidos nuevos con since_id: cada pedido se cuenta una sola vez
+# y el número nunca baja.
+_POTES_ARCH = DATA_DIR / "potes_noxalab.json"
+_POTES_BASE = {"total": 35093, "ult_id": 19106199142560}
+_POTES_TIENDA = "vmin8h-4y.myshopify.com"
+_POTES_MEM = {"t": 0.0}
+_POTES_CADA = 15            # segundos entre consultas a Shopify (por worker)
+
+
+def _potes_leer() -> dict:
+    try:
+        d = _json.loads(_POTES_ARCH.read_text(encoding="utf-8"))
+        if int(d["total"]) >= _POTES_BASE["total"] and int(d["ult_id"]) >= _POTES_BASE["ult_id"]:
+            return d
+    except Exception:
+        pass
+    return dict(_POTES_BASE)
+
+
+def _potes_de(o) -> int:
+    """Unidades físicas de un pedido (sin ebook ni seguro de envío)."""
+    if o.get("cancelled_at") or o.get("test"):
+        return 0
+    n = 0
+    for li in (o.get("line_items") or []):
+        t = str(li.get("title") or "").lower()
+        if any(x in t for x in ("guia", "guía", "ebook", "seguro de env", "propina")):
+            continue
+        n += int(li.get("quantity") or 0) * (2 if "pack completo" in t else 1)
+    return n
+
+
+def _potes_actualizar():
+    import fcntl
+    with open(str(_POTES_ARCH) + ".lock", "w") as lf:
+        try:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return                                   # lo está haciendo el otro worker
+        tk = next((v for v in _shop_tokens().values()
+                   if isinstance(v, dict) and v.get("shop") == _POTES_TIENDA), None)
+        if not tk:
+            raise RuntimeError("NoxaLab no está conectada")
+        d = _potes_leer()
+        antes = d["ult_id"]
+        for _ in range(8):
+            r = requests.get("https://%s/admin/api/2026-07/orders.json" % _POTES_TIENDA,
+                             headers={"X-Shopify-Access-Token": tk["access_token"]},
+                             params={"status": "any", "limit": 250, "since_id": d["ult_id"],
+                                     "fields": "id,cancelled_at,test,line_items"}, timeout=12)
+            r.raise_for_status()
+            os_ = r.json().get("orders") or []
+            for o in os_:
+                d["total"] += _potes_de(o)
+                d["ult_id"] = max(int(d["ult_id"]), int(o["id"]))
+            if len(os_) < 250:
+                break
+        if d["ult_id"] != antes:
+            tmp = Path(str(_POTES_ARCH) + ".tmp")
+            tmp.write_text(_json.dumps(d), encoding="utf-8")
+            _os.replace(str(tmp), str(_POTES_ARCH))
+
+
+@app.get("/potes-noxalab.json")
+@limiter.exempt
+def potes_noxalab():
+    ahora = _time.time()
+    if ahora - _POTES_MEM["t"] >= _POTES_CADA:
+        _POTES_MEM["t"] = ahora
+        try:
+            _potes_actualizar()
+        except Exception as ex:
+            print("[potes] %s: %s" % (type(ex).__name__, str(ex)[:160]), flush=True)
+    resp = jsonify({"potes": int(_potes_leer()["total"])})
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=8010, debug=False)
