@@ -8617,12 +8617,21 @@ def pf_reclamos_accion():
         hecho.update({"fecha": fecha, "correo": correo})
     if not esta:
         _j, _h, e = _recl_req("POST", _RECL_ML + cid + "/actions/evidences", tok, json=cuerpo)
+    # Mercado Pago a veces lo guarda y contesta error igual: antes de avisar un error, se relee
+    conf = False
+    for i in range(3 if e else 1):
         if e:
+            _time.sleep(1.0)
+        ver, _h, _e = _recl_req("GET", _RECL_ML + cid + "/evidences", tok)     # confirmado leyéndolo de MP
+        ver = ver if isinstance(ver, list) else []
+        conf = (any(str(x.get("tracking_number") or "") == hecho.get("tr") for x in ver) if que == "envio"
+                else any(str(x.get("handling_date") or "")[:10] == fecha for x in ver))
+        if conf:
+            break
+    if e:
+        print("[reclamos] %s %s: %s | quedó cargado: %s" % (cid, que, e, conf), flush=True)
+        if not conf:
             return jsonify({"ok": False, "error": e}), 502
-    ver, _h, _e = _recl_req("GET", _RECL_ML + cid + "/evidences", tok)     # confirmado leyéndolo de MP
-    ver = ver if isinstance(ver, list) else []
-    conf = (any(str(x.get("tracking_number") or "") == hecho.get("tr") for x in ver) if que == "envio"
-            else any(str(x.get("handling_date") or "")[:10] == fecha for x in ver))
     it = next((i for i in ((_recl_leer(_RECL_CACHE).get(yo) or {}).get("items") or []) if i["id"] == cid), None)
     if it:
         hecho["item"] = {k: v for k, v in it.items() if k != "acts"}
