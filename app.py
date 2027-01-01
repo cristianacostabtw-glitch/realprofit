@@ -47775,6 +47775,7 @@ def aviso_venta_nuevas(clave):
 _POTES_ARCH = DATA_DIR / "potes_noxalab.json"
 _POTES_BASE = {"total": 35093, "ult_id": 19106199142560}
 _POTES_TIENDA = "vmin8h-4y.myshopify.com"
+_POTES_TIENDA_MUJ = "q2pkvi-si.myshopify.com"
 _POTES_MEM = {"t": 0.0}
 _POTES_CADA = 15            # segundos entre consultas a Shopify (por worker)
 
@@ -47902,6 +47903,34 @@ def _potes_ml(d, email) -> bool:
     return cambio
 
 
+def _potes_mujeres(d, email) -> bool:
+    """Tienda separada de NoxaLab Mujeres (segunda Shopify de la cuenta): todos sus pedidos desde el
+    primero, cada uno una sola vez (since_id propio). Si falla o se desconecta, lo demás sigue."""
+    try:
+        tk = next((x for x in _shop_extra(email) if x.get("shop") == _POTES_TIENDA_MUJ), None)
+        if not tk:
+            return False
+        antes = int(d.get("muj_id") or 0)
+        for _ in range(4):
+            r = requests.get("https://%s/admin/api/2026-07/orders.json" % _POTES_TIENDA_MUJ,
+                             headers={"X-Shopify-Access-Token": tk["access_token"]},
+                             params={"status": "any", "limit": 250, "since_id": int(d.get("muj_id") or 0),
+                                     "fields": "id,cancelled_at,test,line_items"}, timeout=10)
+            r.raise_for_status()
+            os_ = r.json().get("orders") or []
+            sm = sum(_potes_de(o) for o in os_)
+            if os_:
+                d["total"] += sm
+                d["muj_id"] = max([int(d.get("muj_id") or 0)] + [int(o["id"]) for o in os_])
+                print("[potes muj] +%d en %d pedidos" % (sm, len(os_)), flush=True)
+            if len(os_) < 250:
+                break
+        return int(d.get("muj_id") or 0) != antes
+    except Exception as ex:
+        print("[potes muj] %s: %s" % (type(ex).__name__, str(ex)[:160]), flush=True)
+        return False
+
+
 def _potes_actualizar():
     import fcntl
     with open(str(_POTES_ARCH) + ".lock", "w") as lf:
@@ -47928,7 +47957,8 @@ def _potes_actualizar():
             if len(os_) < 250:
                 break
         ml, mh = _potes_ml(d, em), _potes_ml_hist(d, em)
-        if ml or mh or d["ult_id"] != antes:
+        mj = _potes_mujeres(d, em)
+        if ml or mh or mj or d["ult_id"] != antes:
             tmp = Path(str(_POTES_ARCH) + ".tmp")
             tmp.write_text(_json.dumps(d), encoding="utf-8")
             _os.replace(str(tmp), str(_POTES_ARCH))
