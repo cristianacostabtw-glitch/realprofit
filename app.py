@@ -47505,6 +47505,12 @@ def pf_desp_logistica():
 # Catch-all defensivo: cualquier otro fetch del dashboard responde vacío (no 404, no error).
 @app.route("/<path:_ruta>", methods=["GET", "POST"])
 def _stub(_ruta):
+    # 02-01-2027: si alguien ABRE la direccion en el navegador (EQUIPO, Reclamos/, mal escrita) va a la
+    # pantalla que corresponde o al inicio, en vez de ver {"ok":true} en blanco. Los fetch siguen igual.
+    if request.method == "GET" and "text/html" in (request.headers.get("Accept") or ""):
+        r = _ruta.strip("/ ").lower()
+        return redirect({"equipo": "/equipo", "reclamos": "/reclamos", "reclamo": "/reclamos", "wpp": "/wpp",
+                         "wa": "/wpp", "whatsapp": "/wpp", "meli": "/meli", "mercadolibre": "/meli"}.get(r, "/"))
     return jsonify({"ok": True})
 
 
