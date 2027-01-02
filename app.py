@@ -8289,7 +8289,6 @@ def _recl_st_mod(email, fn):
         u.setdefault("ini", _time.time())
         u.setdefault("vistos", [])
         u.setdefault("hechos", {})
-        u.setdefault("pedidos", {})       # devoluciones que pidio atencion y esperan el OK del dueno
         u.setdefault("encurso", {})       # candado: una devolucion por reclamo a la vez
         r = fn(u)
         _stk_write(_RECL_ST, d)
@@ -8324,6 +8323,19 @@ def _recl_req(metodo, url, tok, **kw):
             det = " · ".join(str(j.get(k)) for k in ("message", "error", "cause") if j.get(k))
         return j, r.status_code, "Mercado Pago respondió %s: %s" % (r.status_code, (det or r.text or "")[:300])
     return j, r.status_code, ""
+
+
+def _recl_txt(s):
+    """Los mensajes de Mercado Pago vienen con HTML (<p dir="ltr">, &oacute;): los deja como texto limpio."""
+    import html as _html
+    s = str(s or "")
+    if not re.search(r"</?[a-zA-Z][^>]*>|&[a-zA-Z]+;|&#\d+;", s):
+        return s
+    s = re.sub(r"(?i)<li\b[^>]*>", "\n• ", s)
+    s = re.sub(r"(?i)<br\s*/?>|</(p|div|li|ol|ul|h[1-6])>", "\n", s)
+    s = re.sub(r"</?[a-zA-Z][^>]*>|<[^>]*$", "", s)
+    s = _html.unescape(s).replace("\xa0", " ")
+    return re.sub(r"\n{2,}", "\n", "\n".join(x.strip() for x in s.split("\n"))).strip()
 
 
 def _recl_ts(s):
@@ -8395,7 +8407,7 @@ def _recl_uno(c, cta, tok, viejo=None, fresco=False, hecho_ts=0.0):
           "envios": [{"tr": str(x.get("tracking_number") or ""), "correo": x.get("shipping_company_name") or "",
                       "fecha": str(x.get("date_shipped") or "")[:10], "aviso": str(x.get("handling_date") or "")[:10]}
                      for x in (ev if isinstance(ev, list) else [])],
-          "msgs": sorted(({"de": m.get("sender_role") or "", "txt": str(m.get("message") or "")[:3000],
+          "msgs": sorted(({"de": m.get("sender_role") or "", "txt": str(m.get("message") or "")[:20000],
                            "f": m.get("message_date") or m.get("date_created"),
                            "adj": len(m.get("attachments") or [])}
                           for m in (ms if isinstance(ms, list) else [])), key=lambda m: _recl_ts(m["f"]))}
@@ -8492,6 +8504,10 @@ def _recl_armar(email, fresco=False):
                 if k in u["hechos"]:
                     u["hechos"][k]["cierre"] = v
         _recl_st_mod(email, _f)
+    try:
+        _recl_hist_sync(email, items, dict(_RECL_PEND.get(email) or {}, **vj), leidas, toks, st.get("hechos"))
+    except Exception as e:
+        errores.append("historial: %s: %s" % (type(e).__name__, str(e)[:120]))
     return {"ts": _time.time(), "items": items, "errores": errores, "cuentas": cuentas}
 
 
@@ -8502,6 +8518,94 @@ def _recl_cache_guardar(email, d):
         t = _recl_leer(_RECL_CACHE)
         t[email] = d
         _stk_write(_RECL_CACHE, t)
+
+
+_RECL_HIST = DATA_DIR / "rp_reclamos_hist.jsonl"    # una linea por accion; solo se agrega, nunca se borra
+
+
+def _recl_hist_add(email, evs):
+    """Agrega acciones. 'k' identifica cada una: si ya esta no se repite (hay 2 workers)."""
+    import fcntl
+    if not evs:
+        return
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with open(str(_RECL_HIST) + ".lock", "w") as lf:
+        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+        ya = {(x.get("e"), x.get("k")) for x in _recl_hist_todo()}
+        with open(_RECL_HIST, "a", encoding="utf-8") as f:
+            for ev in evs:
+                if (email, ev["k"]) in ya:
+                    continue
+                ya.add((email, ev["k"]))
+                f.write(_json.dumps(dict(ev, e=email), ensure_ascii=False) + "\n")
+
+
+def _recl_hist_todo():
+    out = []
+    try:
+        for ln in _RECL_HIST.read_text(encoding="utf-8").splitlines():
+            try:
+                out.append(_json.loads(ln))
+            except Exception:
+                pass
+    except FileNotFoundError:
+        pass
+    return out
+
+
+def _recl_hist_leer(email):
+    xs = [{k: v for k, v in x.items() if k not in ("e", "k")} for x in _recl_hist_todo() if x.get("e") == email]
+    return sorted(xs, key=lambda x: float(x.get("ts") or 0), reverse=True)[:1500]
+
+
+def _recl_ev(que, cid, ts, it=None, **k):
+    it = it or {}
+    return dict({"k": "%s:%s:%d" % (que, cid, int(ts * 1000)), "que": que, "id": cid, "ts": ts,
+                 "orden": it.get("orden") or "", "venta": it.get("venta") or "", "cliente": it.get("nombre") or "",
+                 "cuenta": it.get("cuenta") or "", "tipo": it.get("tipo") or ""}, **k)
+
+
+def _recl_quien(h):
+    return {"quien": h.get("quien") or "Administrador", "mail": h.get("mail") or ""}
+
+
+def _recl_hist_sync(email, items, viejos, leidas, toks, hechos):
+    """Lo que pasa fuera de RealProfit: se abrio, paso a mediacion, se cerro (y quien lo cerro)."""
+    evs = [_recl_ev("abrio", i["id"], _recl_ts(i.get("creado")), i, rol="complainant") for i in items]
+    for cid, h in (hechos or {}).items():                # acciones de antes de que existiera el historial
+        if not h.get("quien"):
+            evs.append(_recl_ev(h.get("que") or "", cid, float(h.get("ts") or 0), h.get("item"), **_recl_quien(h),
+                                **{x: h[x] for x in ("tr", "correo", "fecha") if h.get(x)}))
+    ya = {(x.get("e"), x.get("que"), x.get("id")) for x in _recl_hist_todo()}
+    n = 0
+    for i in items:
+        if i.get("etapa") == "dispute" and (email, "a_mediacion", i["id"]) not in ya and n < 20:
+            n += 1
+            j, _h, e = _recl_req("GET", _RECL_ML + i["id"] + "/status_history", _meli_token(toks.get(i["cta"])) or "")
+            x = next((y for y in (j if isinstance(j, list) else []) if y.get("stage") == "dispute"
+                      and y.get("status") == "opened"), None)
+            if x and not e:
+                evs.append(_recl_ev("a_mediacion", i["id"], _recl_ts(x.get("date")), i, rol=x.get("change_by") or ""))
+    ab = {i["id"] for i in items}
+    for cid, i in viejos.items():
+        if cid in ab or i.get("cta") not in leidas or (email, "cerro", cid) in ya:
+            continue
+        c, _h, e = _recl_req("GET", _RECL_ML + cid, _meli_token(toks.get(i["cta"])) or "")
+        if isinstance(c, dict) and not e and c.get("status") == "closed":
+            rs = c.get("resolution") or {}
+            b = rs.get("benefited") or rs.get("decision") or []
+            evs.append(_recl_ev("cerro", cid, _recl_ts(rs.get("date_created") or c.get("last_updated")) or _time.time(),
+                                i, rol=rs.get("closed_by") or "", motivo=rs.get("reason") or "",
+                                favor="nos" if "respondent" in b and "complainant" not in b
+                                else "cliente" if "complainant" in b else ""))
+        elif i.get("cta") in leidas:
+            _RECL_PEND.setdefault(email, {})[cid] = i     # no lo pude leer: reintenta en la proxima vuelta
+            continue
+        _RECL_PEND.get(email, {}).pop(cid, None)
+    _recl_hist_add(email, evs)
+
+
+_RECL_PEND = {}
 
 
 # 02-01-2027: opciones que mueven plata -> la accion que tiene que ofrecer el reclamo (doc oficial de ML).
@@ -8600,9 +8704,6 @@ def pf_reclamos():
     for it in d.get("items") or []:
         h = hechos.get(it["id"])
         it["estado"] = _recl_estado(it, h, ahora)
-        it["pide"] = (st.get("pedidos") or {}).get(it["id"])
-        if it["pide"]:
-            it["estado"] = "p"
         it["hecho"] = {k: h.get(k) for k in ("ts", "que", "tr", "correo", "fecha", "monto", "pct", "quien")} if h else None
         it["nuevo"] = (it["estado"] == "p" and it["id"] not in vistos
                        and _recl_ts(it.get("creado")) > float(st["ini"]) - 86400)
@@ -8616,7 +8717,9 @@ def pf_reclamos():
                        "cerrado": bool(h.get("cierre")),
                        "hecho": {k: h.get(k) for k in ("ts", "que", "tr", "correo", "fecha", "monto", "pct", "quien")}})
             out.append(it)
-    return jsonify({"ok": True, "ts": d.get("ts"), "ahora": ahora, "items": out, "admin": _mi_rol() == "admin",
+    for it in out:
+        it["msgs"] = [dict(m, txt=_recl_txt(m.get("txt"))) for m in (it.get("msgs") or [])]
+    return jsonify({"ok": True, "ts": d.get("ts"), "ahora": ahora, "items": out, "hist": _recl_hist_leer(yo),
                     "errores": d.get("errores") or [], "cuentas": d.get("cuentas") or []})
 
 
@@ -8645,11 +8748,8 @@ def pf_reclamos_accion():
     b = request.get_json(silent=True) or {}
     cid, cta_id, que = str(b.get("id") or ""), str(b.get("cta") or ""), str(b.get("que") or "")
     cta = next((c for c in (_meli_cuentas(yo) or []) if str(c.get("user_id")) == cta_id), None)
-    if not cid.isdigit() or not cta or que not in ("envio", "fecha", "mensaje", "mediacion", "rechazar", *_RECL_PLATA):
+    if not cid.isdigit() or not cta or que not in ("envio", "fecha", "mensaje", "mediacion", *_RECL_PLATA):
         return jsonify({"ok": False, "error": "datos inválidos"}), 400
-    if que == "rechazar":                                 # saca el pedido de devolucion, no toca el reclamo
-        _recl_st_mod(yo, lambda u: u["pedidos"].pop(cid, None))
-        return jsonify({"ok": True})
     tok = _meli_token(cta["clave"]) or ""
     c, _h, e = _recl_req("GET", _RECL_ML + cid, tok)      # estado de AHORA, no el de la pantalla
     if e or not isinstance(c, dict):
@@ -8658,10 +8758,16 @@ def pf_reclamos_accion():
         return jsonify({"ok": False, "error": "Mercado Pago ya cerró este reclamo."}), 409
     acts = [a.get("action") for p in (c.get("players") or []) if p.get("role") == "respondent"
             for a in (p.get("available_actions") or [])]
-    hecho = {"ts": _time.time(), "que": que, "cta": cta_id, "quien": session.get("nombre") or _quien_soy()}
+    hecho = {"ts": _time.time(), "que": que, "cta": cta_id, "quien": session.get("nombre") or _quien_soy(), "mail": _quien_soy()}
     it = next((i for i in ((_recl_leer(_RECL_CACHE).get(yo) or {}).get("items") or []) if i["id"] == cid), None)
     if it:
         hecho["item"] = {k: v for k, v in it.items() if k != "acts"}
+
+    def _anotar(**k):
+        try:
+            _recl_hist_add(yo, [_recl_ev(que, cid, hecho["ts"], it, **dict(_recl_quien(hecho), **k))])
+        except Exception as ex:                           # la accion ya salio: que no parezca que fallo
+            print("[reclamos] historial: %s: %s" % (type(ex).__name__, ex), flush=True)
     if que in _RECL_PLATA:
         if not any(a in acts for a in _RECL_PLATA[que]):
             return jsonify({"ok": False, "error": "Este reclamo no permite esa opción ahora. Actualizá la página."}), 409
@@ -8684,11 +8790,6 @@ def pf_reclamos_accion():
             return jsonify({"ok": False, "error": "Esta venta ya tiene plata devuelta. Revisala en la página."}), 409
         if que != "parcial":
             hecho["monto"] = pg["monto"]
-        if _mi_rol() != "admin":                          # atencion PIDE; la plata la suelta el dueno
-            ped = {k: hecho.get(k) for k in ("ts", "que", "monto", "pct", "quien")}
-            ped["nota"] = str(b.get("nota") or "").strip()[:300]
-            _recl_st_mod(yo, lambda u: u["pedidos"].__setitem__(cid, ped))
-            return jsonify({"ok": True, "pedido": ped})
         if str(b.get("conf") or "").strip().upper() != "DEVOLVER":
             return jsonify({"ok": False, "error": "Escribí DEVOLVER para confirmar."}), 400
         try:
@@ -8711,13 +8812,14 @@ def pf_reclamos_accion():
         if res == "no":
             _recl_st_mod(yo, lambda u: u["encurso"].pop(cid, None))
             return jsonify({"ok": False, "error": err + " · No se devolvió nada."}), 502
+        nota = str(b.get("nota") or "").strip()[:300]
+        _anotar(monto=hecho["monto"], pct=pct, nota=nota, duda=res == "duda")
         if res == "duda":
             return jsonify({"ok": False, "error": "No sé si salió: " + err + " · Fijate en la página del reclamo "
                                                   "antes de repetir."}), 502
 
         def _listo(u):
             u["hechos"][cid] = hecho
-            u["pedidos"].pop(cid, None)
             if que != "reembolso":                        # si el cliente no acepta, se puede ofrecer otra cosa
                 u["encurso"].pop(cid, None)
         _recl_st_mod(yo, _listo)
@@ -8737,6 +8839,7 @@ def pf_reclamos_accion():
             if not (isinstance(v, dict) and v.get("stage") == "dispute"):
                 return jsonify({"ok": False, "error": e}), 502
         _recl_st_mod(yo, lambda u: u["hechos"].__setitem__(cid, hecho))
+        _anotar()
         return jsonify({"ok": True})
     if que == "mensaje":
         txt = str(b.get("txt") or "").strip()
@@ -8770,6 +8873,7 @@ def pf_reclamos_accion():
                 break
         if e:
             return jsonify({"ok": False, "error": e}), 502
+        _anotar(nota=txt[:300], adj=bool(adj), para=rol)
         return jsonify({"ok": True, "para": rol})
     fecha = str(b.get("fecha") or "")
     try:
@@ -8826,6 +8930,7 @@ def pf_reclamos_accion():
         if not conf:
             return jsonify({"ok": False, "error": e}), 502
     _recl_st_mod(yo, lambda u: u["hechos"].__setitem__(cid, hecho))
+    _anotar(**{k: hecho[k] for k in ("tr", "correo", "fecha") if hecho.get(k)})
     return jsonify({"ok": True, "confirmado": conf, "ya_estaba": esta})
 
 
@@ -8893,7 +8998,7 @@ body{font-family:Inter,system-ui,sans-serif;background:radial-gradient(820px 820
 a.b{text-decoration:none;display:inline-block}.nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.er{background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.35);color:#fecdd3;border-radius:14px;padding:11px 14px;margin-bottom:14px}.toast{max-width:640px;z-index:9}.toast.mal{background:#3a1720;border-color:#8f2f45;color:#ffc9d2}.k button:nth-child(2) b{color:#ff8b8b}.k button:nth-child(4) b{color:#4ade9b}.d{position:sticky;top:18px;max-height:calc(100vh - 36px);overflow:auto}.m{overflow-wrap:anywhere}.dt b{overflow-wrap:anywhere}
 @media(max-width:900px){.d{position:static;max-height:none}.dt{grid-template-columns:1fr 1fr!important}}</style></head><body><div class="w"><div class="top"><div style="width:46px;height:46px;border-radius:12px;background:linear-gradient(160deg,#12233b,#0c1626);border:1px solid #1d3350;display:flex;align-items:center;justify-content:center;flex:none"><span class="material-symbols-outlined" style="color:#5aa2f5;font-size:24px">gavel</span></div><div><h1>Reclamos</h1><p>Mercado Pago y Mercado Libre, de todas tus cuentas, con su orden y su envío.</p></div><span class="sp"></span><span class="mu sm" id="hs"></span><button class="b" id="act" onclick="cargar(1)">Actualizar</button></div>
 <div class="k" id="k"></div><div id="er"></div><div class="bar"><input class="in" id="q" style="flex:1" placeholder="Buscar por orden, nombre, seguimiento o número de venta" oninput="L()"><div class="sg" id="sg"></div><select class="in" id="ct" onchange="prim();L()"><option value="">Todas las cuentas</option></select><button class="b p" id="todos" onclick="todos()" disabled>Envíos al día</button></div>
-<div class="g2"><div class="li" id="l"><div class="mu" style="padding:20px">Trayendo tus reclamos…</div></div><div class="d" id="d"><div class="s mu">Un momento…</div></div></div></div><div class="toast" id="t"></div><script>var ADM=false,OP='',OF=null,ADJ={};var R=[],F='',S='',V='p',COL=['#60a5fa','#c4b5fd','#fbbf24','#5eead4','#f9a8d4'],CC={},AH=0,BOR={},CONF=false,OCUP=false;
+<div class="g2"><div class="li" id="l"><div class="mu" style="padding:20px">Trayendo tus reclamos…</div></div><div class="d" id="d"><div class="s mu">Un momento…</div></div></div></div><div class="toast" id="t"></div><script>var H=[],OP='',OF=null,ADJ={};var R=[],F='',S='',V='p',COL=['#60a5fa','#c4b5fd','#fbbf24','#5eead4','#f9a8d4'],CC={},AH=0,BOR={},CONF=false,OCUP=false;
 function $(i){return document.getElementById(i)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function T(x,mal){var t=$('t');t.textContent=x;t.className='toast'+(mal?' mal':'');t.style.display='block';clearTimeout(T.z);T.z=setTimeout(function(){t.style.display='none'},mal?9000:3500)}
@@ -8912,15 +9017,15 @@ function tit(r){return r.orden||('Venta '+r.venta)}
 function sel(){return R.filter(function(r){return r.id==S})[0]}
 function cta(r){var c=CC[r.cta]||'#93a3b8';return '<span class="ct" style="color:'+c+';border-color:'+c+'55"><i style="background:'+c+'"></i>'+(r.tipo=='payment'?'Mercado Pago':'Mercado Libre')+' · '+esc(r.cuenta)+'</span>'}
 function col(r){var n=dd(r);return !pend(r)?'#34d399':r.nuevo?'#fff':n<1?'#fb7185':n==1?'#fbbf24':'#475569'}
-function env(r){var h=r.hecho||{};if(r.cerrado)return '<span class="t '+(r.cierre=='contra'?'r':'v')+'">'+(r.cierre=='favor'?'Cerrado a tu favor':r.cierre=='contra'?'Cerrado a favor del cliente':'Cerrado')+'</span>';if(!r.pide&&!/^(reembolso|parcial|devolver|mediacion)$/.test(h.que||'')&&(h.que=='envio'||(r.envios||[]).some(function(e){return e.tr})))return '<span class="t v">Envío cargado</span>';if(r.pide)return '<span class="t a">'+(ADM?'Te piden devolver la plata':'Devolución pedida, falta el OK')+'</span>';if(h.que=='reembolso')return '<span class="t v">Dinero devuelto</span>';if(h.que=='parcial')return '<span class="t u">Ofreciste devolver '+h.pct+'%</span>';if(h.que=='devolver')return '<span class="t u">Devolución aceptada</span>';if(h.que=='mediacion')return '<span class="t u">Mediación pedida</span>';if(h.que=='fecha')return '<span class="t u">Avisado: sale el '+dmy(h.fecha)+'</span>';return r.tr?'<span class="t u">Despachado'+(puede(r,'add_shipping_evidence')?', falta cargarlo':'')+'</span>':'<span class="t z">Sin despachar</span>'}
+function env(r){var h=r.hecho||{};if(r.cerrado)return '<span class="t '+(r.cierre=='contra'?'r':'v')+'">'+(r.cierre=='favor'?'Cerrado a tu favor':r.cierre=='contra'?'Cerrado a favor del cliente':'Cerrado')+'</span>';if(!/^(reembolso|parcial|devolver|mediacion)$/.test(h.que||'')&&(h.que=='envio'||(r.envios||[]).some(function(e){return e.tr})))return '<span class="t v">Envío cargado</span>';if(h.que=='reembolso')return '<span class="t v">Dinero devuelto</span>';if(h.que=='parcial')return '<span class="t u">Ofreciste devolver '+h.pct+'%</span>';if(h.que=='devolver')return '<span class="t u">Devolución aceptada</span>';if(h.que=='mediacion')return '<span class="t u">Mediación pedida</span>';if(h.que=='fecha')return '<span class="t u">Avisado: sale el '+dmy(h.fecha)+'</span>';return r.tr?'<span class="t u">Despachado'+(puede(r,'add_shipping_evidence')?', falta cargarlo':'')+'</span>':'<span class="t z">Sin despachar</span>'}
 function K(){var a=[['','Pendientes',R.filter(pend).length],['ur','Vencen hoy o mañana',R.filter(P.ur).length],['sin','Esperan tu respuesta',R.filter(P.sin).length],['li','Ya despachados, listos para cargar',R.filter(P.li).length]];
  $('k').innerHTML=a.map(function(x){return '<button class="'+(V=='p'&&F==x[0]?'on':'')+'" onclick="V=\'p\';F=\''+x[0]+'\';prim();L()"><b>'+x[2]+'</b>'+x[1]+'</button>'}).join('');
  var n=a[3][2],b=$('todos');if(!OCUP){b.textContent=n?(CONF?'Tocá de nuevo para cargar '+n:'Cargar los '+n+' envíos listos'):'Envíos al día';b.disabled=!n}
- var o=R.filter(function(r){return !pend(r)}).length;$('sg').innerHTML=[['p','Pendientes',R.length-o],['c','Completados',o]].map(function(x){return '<button class="'+(V==x[0]?'on':'')+'" onclick="V=\''+x[0]+'\';F=\'\';prim();L()">'+x[1]+' '+x[2]+'</button>'}).join('')}
-function vis(){var q=$('q').value.toLowerCase().trim(),c=$('ct').value;return R.filter(function(r){return pend(r)==(V=='p')&&(!F||P[F](r))&&(!c||r.cta==c)&&(!q||[r.orden,r.nombre,r.venta,r.tr,r.id,r.hecho&&r.hecho.tr].join(' ').toLowerCase().indexOf(q)>=0)}).sort(function(a,b){if(V=='c')return ((b.hecho||{}).ts||0)-((a.hecho||{}).ts||0);return (b.pide?1:0)-(a.pide?1:0)||(b.nuevo?1:0)-(a.nuevo?1:0)||(a.vence?Date.parse(a.vence):9e15)-(b.vence?Date.parse(b.vence):9e15)||Date.parse(b.creado)-Date.parse(a.creado)})}
-function prim(){var v=vis();S=v.length?v[0].id:''}
+ var o=R.filter(function(r){return !pend(r)}).length;$('sg').innerHTML=[['p','Pendientes',R.length-o],['c','Completados',o],['h','Historial',H.length]].map(function(x){return '<button class="'+(V==x[0]?'on':'')+'" onclick="V=\''+x[0]+'\';F=\'\';prim();L()">'+x[1]+' '+x[2]+'</button>'}).join('')}
+function vis(){var q=$('q').value.toLowerCase().trim(),c=$('ct').value;return R.filter(function(r){return pend(r)==(V=='p')&&(!F||P[F](r))&&(!c||r.cta==c)&&(!q||[r.orden,r.nombre,r.venta,r.tr,r.id,r.hecho&&r.hecho.tr].join(' ').toLowerCase().indexOf(q)>=0)}).sort(function(a,b){if(V=='c')return ((b.hecho||{}).ts||0)-((a.hecho||{}).ts||0);return (b.nuevo?1:0)-(a.nuevo?1:0)||(a.vence?Date.parse(a.vence):9e15)-(b.vence?Date.parse(b.vence):9e15)||Date.parse(b.creado)-Date.parse(a.creado)})}
+function prim(){var v=V=='h'?[]:vis();S=v.length?v[0].id:''}
 function ab(id){if(S!=id){OP='';OF=null}S=id;var r=sel();if(r&&r.nuevo){r.nuevo=false;fetch('/pf-reclamos-visto',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id})})}L()}
-function L(){var v=vis();$('l').innerHTML=v.map(function(r){var n=dd(r);return '<div class="c'+(r.id==S?' on':'')+'" style="border-left:4px solid '+col(r)+'" onclick="ab(\''+r.id+'\')"><div class="f"><span class="n">'+esc(tit(r))+'</span><span class="nm">'+esc(r.orden?r.nombre:'')+'</span><span class="sp"></span><span class="t '+(!pend(r)?'v':r.nuevo?'w':n<1?'r':n==1?'a':'z')+'">'+(!pend(r)?'Completado':r.nuevo?'NUEVO':vt(r))+'</span></div><div class="mu" style="margin:5px 0 8px">'+(r.orden?'':esc(r.nombre)+(r.nombre?' · ':''))+esc(r.motivo)+(r.etapa=='dispute'?' · en mediación':'')+'</div><div class="f">'+env(r)+'<span class="sp"></span><b class="sm">'+plata(r.monto)+'</b></div><div style="margin-top:9px">'+cta(r)+'</div></div>'}).join('')||'<div class="mu" style="padding:20px">No hay reclamos con ese filtro.</div>';K();D()}
+function L(){if(V=='h'){HI();return}$('l').parentNode.style.gridTemplateColumns='';$('d').style.display='';var v=vis();$('l').innerHTML=v.map(function(r){var n=dd(r);return '<div class="c'+(r.id==S?' on':'')+'" style="border-left:4px solid '+col(r)+'" onclick="ab(\''+r.id+'\')"><div class="f"><span class="n">'+esc(tit(r))+'</span><span class="nm">'+esc(r.orden?r.nombre:'')+'</span><span class="sp"></span><span class="t '+(!pend(r)?'v':r.nuevo?'w':n<1?'r':n==1?'a':'z')+'">'+(!pend(r)?'Completado':r.nuevo?'NUEVO':vt(r))+'</span></div><div class="mu" style="margin:5px 0 8px">'+(r.orden?'':esc(r.nombre)+(r.nombre?' · ':''))+esc(r.motivo)+(r.etapa=='dispute'?' · en mediación':'')+'</div><div class="f">'+env(r)+'<span class="sp"></span><b class="sm">'+plata(r.monto)+'</b></div><div style="margin-top:9px">'+cta(r)+'</div></div>'}).join('')||'<div class="mu" style="padding:20px">No hay reclamos con ese filtro.</div>';K();D()}
 function guardar(){if(D.id&&($('tx')||$('fe')))BOR[D.id]={tx:$('tx')&&$('tx').value,tr:$('tr')&&$('tr').value,fe:$('fe')&&$('fe').value,co:$('co')&&$('co').value}}
 function D(){guardar();var r=sel(),d=$('d');D.id=r?r.id:'';if(!r){d.innerHTML='<div class="s mu">Elegí un reclamo de la lista.</div>';return}
  var b=BOR[r.id]||{},h=r.hecho||{},E='';
@@ -8933,7 +9038,7 @@ function D(){guardar();var r=sel(),d=$('d');D.id=r?r.id:'';if(!r){d.innerHTML='<
  if(pend(r)&&(pe||pf)){E+=(E?'<div style="height:14px"></div>':'')+'<div class="mu" style="margin-bottom:11px">'+(r.tr?'Lo tomé de la orden. Revisalo y cargalo.':'La orden todavía no tiene seguimiento. Si ya salió, escribilo acá. Si no, avisá qué día lo despachás.')+'</div><div class="fm"><label>Correo<input class="in" id="co" value="'+esc(b.co||r.correo||'Andreani')+'"></label><label>Número de seguimiento<input class="in" id="tr" value="'+esc(b.tr!=null?b.tr:(r.tr||''))+'" placeholder="Todavía sin seguimiento"></label><label>Fecha de envío<input class="in" id="fe" type="date" value="'+esc(b.fe||r.fecha||'')+'"></label></div><div class="f" style="margin-top:14px;flex-wrap:wrap">'+(pe?'<button class="b p" onclick="car(this)">Cargar envío en el reclamo</button>':'')+(pf&&!r.tr?'<button class="b" onclick="avi(this)">Avisar que lo despacho ese día</button>':'')+'</div>'}
  else if(!E)E='<div class="mu">'+(r.tr?esc(r.correo)+' '+esc(r.tr)+' · enviado el '+dmy(r.fecha)+'. ':'')+'Mercado Pago no está pidiendo el envío en este reclamo.</div>';
  var esc1=puede(r,'send_message_to_complainant')||puede(r,'send_message_to_mediator'),med=!puede(r,'send_message_to_complainant')&&esc1;
- d.innerHTML='<div class="s"><div class="f"><h2>'+esc(tit(r))+(r.nombre?' · '+esc(r.nombre):'')+'</h2><span class="sp"></span>'+(r.tipo=='payment'?'<a class="b" target="_blank" rel="noopener" href="https://www.mercadopago.com.ar/received_claims/'+r.id+'">Abrir en Mercado Pago</a>':'<a class="b" target="_blank" rel="noopener" href="https://vendedores.mercadolibre.com.ar/ventas/omni/listado?search='+encodeURIComponent(r.venta)+'&filters=">Abrir en Mercado Libre</a>')+'</div><div class="mu" style="margin-top:4px">'+esc(r.motivo)+' · '+(pend(r)?vt(r).toLowerCase():'completado')+' · reclamo '+r.id+'</div><div class="dt"><div><span>Cuenta</span>'+cta(r).replace('<span','<em').replace(/<\/span>$/,'</em>')+'</div><div><span>Número de venta</span><b>'+esc(r.venta)+'</b></div><div><span>Compró</span><b>'+(r.compro?dmy(dia(r.compro)):'')+' · '+plata(r.monto)+'</b></div><div><span>Pedido</span><b>'+esc(r.pedido||'')+'</b></div></div></div><div class="s"><h3>Envío</h3>'+E+'</div>'+opc(r)+'<div class="s"><h3>Conversación</h3>'+(r.falla?'<div class="er">No pude leer todo: '+esc(r.falla)+'</div>':'')+((r.msgs||[]).map(function(m){var y=m.de=='respondent';return '<div class="m '+(y?'y':'')+'">'+esc(m.txt).replace(/\n/g,'<br>')+(m.adj?'<br><small>'+m.adj+' archivo'+(m.adj>1?'s':'')+' adjunto'+(m.adj>1?'s':'')+'</small>':'')+'<i>'+(y?'':m.de=='mediator'?'Mercado Pago · ':'')+corta(m.f)+', '+hora(m.f)+'</i></div>'}).join('')||'<div class="mu" style="margin-bottom:11px">Sin mensajes.</div>')+(esc1?'<div class="f" style="align-items:stretch;margin-top:12px"><textarea class="in" id="tx" rows="3" maxlength="3000" style="flex:1;resize:vertical" placeholder="'+(med?'Escribile a Mercado Pago (mediador)':'Escribile al cliente')+'">'+esc(b.tx||'')+'</textarea><button class="b p" onclick="msg(this)">Enviar</button></div><div class="f sm" style="margin-top:9px"><label class="b" style="padding:7px 12px">Adjuntar archivo<input type="file" id="ar" accept=".jpg,.jpeg,.png,.pdf" style="display:none" onchange="adj(this)"></label><span class="mu">'+(ADJ[r.id]?esc(ADJ[r.id].n)+' <a href="#" style="color:#93c5fd" onclick="delete ADJ[S];D();return false">Quitar</a>':'JPG, PNG o PDF de hasta 5 MB')+'</span></div>':'<div class="mu">En este momento Mercado Pago no permite escribir acá.</div>')+'</div>'}
+ d.innerHTML='<div class="s"><div class="f"><h2>'+esc(tit(r))+(r.nombre?' · '+esc(r.nombre):'')+'</h2><span class="sp"></span>'+(r.tipo=='payment'?'<a class="b" target="_blank" rel="noopener" href="https://www.mercadopago.com.ar/received_claims/'+r.id+'">Abrir en Mercado Pago</a>':'<a class="b" target="_blank" rel="noopener" href="https://vendedores.mercadolibre.com.ar/ventas/omni/listado?search='+encodeURIComponent(r.venta)+'&filters=">Abrir en Mercado Libre</a>')+'</div><div class="mu" style="margin-top:4px">'+esc(r.motivo)+' · '+(pend(r)?vt(r).toLowerCase():'completado')+' · reclamo '+r.id+'</div><div class="dt"><div><span>Cuenta</span>'+cta(r).replace('<span','<em').replace(/<\/span>$/,'</em>')+'</div><div><span>Número de venta</span><b>'+esc(r.venta)+'</b></div><div><span>Compró</span><b>'+(r.compro?dmy(dia(r.compro)):'')+' · '+plata(r.monto)+'</b></div><div><span>Pedido</span><b>'+esc(r.pedido||'')+'</b></div></div></div><div class="s"><h3>Envío</h3>'+E+'</div>'+opc(r)+'<div class="s"><h3>Conversación</h3>'+(r.falla?'<div class="er">No pude leer todo: '+esc(r.falla)+'</div>':'')+((r.msgs||[]).map(function(m){var y=m.de=='respondent';return '<div class="m '+(y?'y':'')+'">'+esc(m.txt).replace(/\n/g,'<br>')+(m.adj?'<br><small>'+m.adj+' archivo'+(m.adj>1?'s':'')+' adjunto'+(m.adj>1?'s':'')+'</small>':'')+'<i>'+(y?'':m.de=='mediator'?'Mercado Pago · ':'')+corta(m.f)+', '+hora(m.f)+'</i></div>'}).join('')||'<div class="mu" style="margin-bottom:11px">Sin mensajes.</div>')+(esc1?'<div class="f" style="align-items:stretch;margin-top:12px"><textarea class="in" id="tx" rows="3" maxlength="3000" style="flex:1;resize:vertical" placeholder="'+(med?'Escribile a Mercado Pago (mediador)':'Escribile al cliente')+'">'+esc(b.tx||'')+'</textarea><button class="b p" onclick="msg(this)">Enviar</button></div><div class="f sm" style="margin-top:9px"><label class="b" style="padding:7px 12px">Adjuntar archivo<input type="file" id="ar" accept=".jpg,.jpeg,.png,.pdf" style="display:none" onchange="adj(this)"></label><span class="mu">'+(ADJ[r.id]?esc(ADJ[r.id].n)+' <a href="#" style="color:#93c5fd" onclick="delete ADJ[S];D();return false">Quitar</a>':'JPG, PNG o PDF de hasta 5 MB')+'</span></div>':'<div class="mu">En este momento Mercado Pago no permite escribir acá.</div>')+'</div>'+hdet(r)}
 function acc(r,o){o.id=r.id;o.cta=r.cta;return fetch('/pf-reclamos-accion',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)}).then(function(x){return x.json()}).catch(function(){return {ok:false,error:'Se cortó la conexión. Actualizá y fijate si quedó cargado antes de repetir.'}})}
 function esp(b,t){b.disabled=true;b.textContent=t}
 function hecho(r,o,j){r.estado='c';r.nuevo=false;r.hecho={ts:Date.now()/1000,que:o.que,tr:o.tr,correo:o.correo,fecha:o.fecha};delete BOR[r.id]}
@@ -8942,8 +9047,7 @@ function avi(b){var r=sel(),o={que:'fecha',fecha:$('fe').value,correo:$('co').va
 function msg(b){var r=sel(),v=$('tx').value.trim();if(!v)return;esp(b,'Enviando…');acc(r,{que:'mensaje',txt:v,adj:ADJ[r.id]||null}).then(function(j){if(!j.ok){T(j.error,1);b.disabled=false;b.textContent='Enviar';return}var ca=ADJ[r.id]?1:0;delete ADJ[r.id];r.msgs.push({de:'respondent',txt:v,adj:ca,f:new Date().toISOString()});r.responder=false;if(S==r.id&&$('tx'))$('tx').value='';BOR[r.id]={};L();T('Mensaje enviado')})}
 var OPN={reembolso:'Devolver el dinero',parcial:'Devolver una parte',devolver:'Aceptar que devuelva el producto',mediacion:'Pedir mediación'};
 function ops(r){var o=[];if(puede(r,'refund'))o.push('reembolso');if(puede(r,'allow_partial_refund'))o.push('parcial');if(puede(r,'allow_return')||puede(r,'allow_return_label'))o.push('devolver');if(puede(r,'open_dispute'))o.push('mediacion');return o}
-function opc(r){if(r.cerrado)return '';var o=ops(r),p=r.pide,h='';if(!o.length&&!p)return '';
- if(p){h+='<div class="er" style="background:rgba(251,191,36,.1);border-color:rgba(251,191,36,.4);color:#fde68a"><b>'+esc(p.quien||'Atención')+' pide: '+esc((OPN[p.que]||'').toLowerCase())+(p.pct?' ('+p.pct+'%)':'')+' · '+plata(p.monto)+'</b>'+(p.nota?'<div style="margin-top:4px">'+esc(p.nota)+'</div>':'')+'<div class="sm" style="margin-top:4px">'+corta(p.ts*1000)+', '+hora(p.ts*1000)+(ADM?'':' · esperando el OK del administrador')+'</div><div class="f" style="margin-top:10px">'+(ADM&&o.indexOf(p.que)>=0?'<button class="b p" onclick="abrir(\''+p.que+'\')">Revisar y devolver</button>':'')+'<button class="b" onclick="rech(this)">'+(ADM?'Rechazar':'Cancelar el pedido')+'</button></div></div>'}
+function opc(r){if(r.cerrado)return '';var o=ops(r),h='';if(!o.length)return '';
  h+='<div class="f" style="flex-wrap:wrap">'+o.map(function(q){return '<button class="b"'+(OP==q?' style="border-color:#60a5fa"':'')+' onclick="abrir(\''+q+'\')">'+OPN[q]+'</button>'}).join('')+'</div>';
  if(OP&&o.indexOf(OP)>=0){var q=OP,quien=(r.nombre?' a '+esc(r.nombre):''),m=q=='parcial'?null:r.monto,t;
   if(q=='mediacion')t='Mercado '+(r.tipo=='payment'?'Pago':'Libre')+' pasa a decidir el reclamo. Después solo le podés escribir al mediador, no al cliente.';
@@ -8951,17 +9055,30 @@ function opc(r){if(r.cerrado)return '';var o=ops(r),p=r.pide,h='';if(!o.length&&
   else if(q=='devolver')t='El cliente devuelve el producto y después se le reintegran '+plata(m)+'.';
   else t='Se devuelven <b>'+plata(m)+'</b>'+quien+', '+esc(tit(r))+'. Es el total y no cuentes con poder deshacerlo.';
   h+='<div style="margin-top:14px;border:1px solid rgba(251,113,133,.35);border-radius:14px;padding:14px"><div style="margin-bottom:11px">'+t+'</div>';
-  if(q=='parcial')h+=OF?'<select class="in" id="pc" style="margin-bottom:10px">'+OF.map(function(x){return '<option value="'+x.pct+'|'+x.monto+'"'+(r.pide&&r.pide.pct==x.pct?' selected':'')+'>'+x.pct+'% · '+plata(x.monto)+'</option>'}).join('')+'</select>':'<div class="mu" style="margin-bottom:10px">Trayendo los porcentajes…</div>';
-  h+='<div class="f" style="flex-wrap:wrap">'+(q=='mediacion'?'':ADM?'<input class="in" id="dv" autocomplete="off" placeholder="Escribí DEVOLVER">':'<input class="in" id="no" maxlength="300" style="flex:1" placeholder="Motivo para el administrador">')+'<button class="b p" '+(q=='parcial'&&!(OF&&OF.length)?'disabled ':'')+'onclick="hacer(this)">'+(q=='mediacion'?'Confirmar mediación':ADM?'Confirmar':'Pedir al administrador')+'</button><button class="b" onclick="abrir(\'\')">Cancelar</button></div></div>'}
+  if(q=='parcial')h+=OF?'<select class="in" id="pc" style="margin-bottom:10px">'+OF.map(function(x){return '<option value="'+x.pct+'|'+x.monto+'">'+x.pct+'% · '+plata(x.monto)+'</option>'}).join('')+'</select>':'<div class="mu" style="margin-bottom:10px">Trayendo los porcentajes…</div>';
+  h+='<div class="f" style="flex-wrap:wrap">'+(q=='mediacion'?'':'<input class="in" id="dv" autocomplete="off" placeholder="Escribí DEVOLVER"><input class="in" id="no" maxlength="300" style="flex:1" placeholder="Motivo (queda en el historial)">')+'<button class="b p" '+(q=='parcial'&&!(OF&&OF.length)?'disabled ':'')+'onclick="hacer(this)">'+(q=='mediacion'?'Confirmar mediación':'Confirmar')+'</button><button class="b" onclick="abrir(\'\')">Cancelar</button></div></div>'}
  return '<div class="s"><h3>Opciones de este reclamo</h3>'+h+'</div>'}
 function abrir(q){OP=q;OF=null;D();if(q=='parcial'){var r=sel();fetch('/pf-reclamos-ofertas?id='+r.id+'&cta='+r.cta).then(function(x){return x.json()}).then(function(j){if(S!=r.id||OP!='parcial')return;if(!j.ok){T(j.error,1);return}OF=j.ofertas;D();if(!OF.length)T('Mercado Libre no ofrece porcentajes para este reclamo',1)}).catch(function(){T('No pude traer los porcentajes',1)})}}
 function hacer(b){var r=sel(),q=OP,o={que:q,monto:r.monto};if(q=='parcial'){var x=$('pc').value.split('|');o.pct=Number(x[0]);o.monto=Number(x[1])}
- if(q!='mediacion'&&ADM){o.conf=$('dv').value.trim();if(o.conf.toUpperCase()!='DEVOLVER'){T('Escribí DEVOLVER para confirmar',1);return}}
- if($('no'))o.nota=$('no').value.trim();esp(b,'Un momento…');acc(r,o).then(function(j){if(!j.ok){T(j.error,1);L();return}OP='';if(j.pedido){r.pide=j.pedido;r.estado='p';L();T('Pedido enviado al administrador');return}r.pide=null;hecho(r,o,j);r.hecho.pct=o.pct;r.hecho.monto=o.monto;D.id='';if(S==r.id)prim();L();T(tit(r)+': '+({reembolso:'dinero devuelto',parcial:'oferta enviada al cliente',devolver:'devolución aceptada',mediacion:'mediación pedida'})[q])})}
-function rech(b){var r=sel();esp(b,'…');acc(r,{que:'rechazar'}).then(function(j){if(!j.ok){T(j.error,1);L();return}r.pide=null;OP='';L();T('Pedido de devolución sacado')})}
+ if(q!='mediacion'){o.conf=$('dv').value.trim();if(o.conf.toUpperCase()!='DEVOLVER'){T('Escribí DEVOLVER para confirmar',1);return}}
+ if($('no'))o.nota=$('no').value.trim();esp(b,'Un momento…');acc(r,o).then(function(j){if(!j.ok){T(j.error,1);L();return}OP='';hecho(r,o,j);r.hecho.pct=o.pct;r.hecho.monto=o.monto;D.id='';if(S==r.id)prim();L();T(tit(r)+': '+({reembolso:'dinero devuelto',parcial:'oferta enviada al cliente',devolver:'devolución aceptada',mediacion:'mediación pedida'})[q])})}
 function adj(i){var f=i.files[0],id=S;if(!f)return;if(f.size>5242880||!/\.(jpe?g|png|pdf)$/i.test(f.name)){T('Tiene que ser JPG, PNG o PDF de hasta 5 MB',1);return}var l=new FileReader();l.onload=function(){ADJ[id]={n:f.name,d:String(l.result).split(',')[1]};if(S==id)D()};l.readAsDataURL(f)}
+var ROL={complainant:'El cliente',respondent:'La cuenta vendedora',mediator:'El mediador'};
+function quien(e){return e.quien||ROL[e.rol]||(e.que=='cerro'||e.que=='a_mediacion'?(e.tipo=='payment'?'Mercado Pago':'Mercado Libre'):'')}
+function que(e){var q=e.que;if(q=='abrio')return 'Abrió el reclamo';if(q=='a_mediacion')return 'Lo pasó a mediación';if(q=='cerro')return 'Cerró el reclamo'+(e.favor=='nos'?' a tu favor':e.favor=='cliente'?' a favor del cliente':'');
+ if(q=='mensaje')return 'Le escribió al '+(e.para=='mediator'?'mediador':'cliente')+(e.adj?' con un archivo':'');if(q=='envio')return 'Cargó el envío '+esc(e.correo||'')+' '+esc(e.tr||'');if(q=='fecha')return 'Avisó que se despacha el '+dmy(e.fecha);
+ return ({reembolso:'Devolvió el dinero',parcial:'Ofreció devolver '+(e.pct||'')+'%',devolver:'Aceptó que devuelva el producto',mediacion:'Pidió mediación'})[q]||esc(q)}
+function colq(e){return e.que=='reembolso'||e.que=='parcial'||e.que=='devolver'?'#fb7185':e.que=='cerro'?(e.favor=='cliente'?'#fb7185':'#34d399'):e.quien?'#60a5fa':'#94a3b8'}
+function fila(e,det){return '<div style="display:flex;gap:14px;padding:12px 4px;border-bottom:1px solid rgba(148,163,184,.12)"><div class="mu sm" style="width:92px;flex:none">'+corta(e.ts*1000)+'<br>'+hora(e.ts*1000)+'</div><div style="width:9px;height:9px;border-radius:50%;margin-top:5px;flex:none;background:'+colq(e)+'"></div><div style="flex:1;min-width:0"><b title="'+esc(e.mail||'')+'">'+esc(quien(e))+'</b> · '+que(e)+(e.monto?' · <b>'+plata(e.monto)+'</b>':'')+(e.duda?' <span class="t a">Sin confirmar, revisar en la página</span>':'')+(e.nota?'<div class="mu" style="margin-top:3px;overflow-wrap:anywhere">'+esc(e.nota)+'</div>':'')+(det?'':'<div class="sm mu" style="margin-top:4px">'+(R.some(function(r){return r.id==e.id})?'<a href="#" style="color:#93c5fd" onclick="irA(\''+e.id+'\');return false">'+esc(e.orden||'Venta '+e.venta)+'</a>':esc(e.orden||'Venta '+e.venta))+(e.cliente?' · '+esc(e.cliente):'')+' · '+(e.tipo=='payment'?'Mercado Pago':'Mercado Libre')+' '+esc(e.cuenta)+'</div>')+'</div></div>'}
+function hdet(r){var x=H.filter(function(e){return e.id==r.id});return x.length?'<div class="s"><h3>Historial de este reclamo</h3>'+x.map(function(e){return fila(e,1)}).join('')+'</div>':''}
+function irA(id){var r=R.filter(function(x){return x.id==id})[0];if(!r)return;V=pend(r)?'p':'c';F='';$('q').value='';$('ct').value='';ab(id)}
+var QH='';
+function HI(){K();var q=$('q').value.toLowerCase().trim(),c=$('ct').value,nk=c?$('ct').selectedOptions[0].textContent:'',ps=[];H.forEach(function(e){var p=e.quien||'';if(p&&ps.indexOf(p)<0)ps.push(p)});
+ var x=H.filter(function(e){return (!QH||(QH=='*'?!e.quien:e.quien==QH))&&(!nk||e.cuenta==nk)&&(!q||[e.orden,e.cliente,e.venta,e.id,e.tr,e.nota,quien(e)].join(' ').toLowerCase().indexOf(q)>=0)});
+ $('d').style.display='none';$('l').parentNode.style.gridTemplateColumns='1fr';
+ $('l').innerHTML='<div class="d" style="position:static;max-height:none"><div class="s"><div class="f"><h3 style="margin:0">Qué pasó con cada reclamo</h3><span class="sp"></span><select class="in" onchange="QH=this.value;HI()"><option value="">Todos</option>'+ps.map(function(p){return '<option'+(QH==p?' selected':'')+'>'+esc(p)+'</option>'}).join('')+'<option value="*"'+(QH=='*'?' selected':'')+'>Clientes y Mercado Pago/Libre</option></select></div></div><div class="s">'+(x.slice(0,300).map(function(e){return fila(e)}).join('')||'<div class="mu">Todavía no hay nada con ese filtro.</div>')+'</div></div>'}
 function todos(){if(OCUP)return;var a=R.filter(P.li);if(!a.length)return;if(!CONF){CONF=true;K();setTimeout(function(){CONF=false;K()},6000);return}CONF=false;OCUP=true;var ok=0,i=0,b=$('todos');b.disabled=true;(function sig(){if(i>=a.length){fin();return}var r=a[i++],o={que:'envio',tr:r.tr,fecha:r.fecha,correo:r.correo||'Andreani'};b.textContent='Cargando '+i+' de '+a.length+'…';acc(r,o).then(function(j){if(!j.ok){fin(tit(r)+': '+j.error);return}ok++;hecho(r,o,j);sig()})})();function fin(er){OCUP=false;D.id='';prim();L();T(ok+' envíos cargados'+(er?'. Frené en '+er:''),!!er)}}
-function cargar(fresco){var b=$('act');b.disabled=true;b.textContent='Actualizando…';return fetch('/pf-reclamos'+(fresco?'?fresco=1':'')).then(function(x){return x.json()}).then(function(j){if(!j.ok)throw new Error(j.error);if(OCUP)return;R=j.items;ADM=!!j.admin;var c=$('ct').value;$('ct').innerHTML='<option value="">Todas las cuentas</option>'+j.cuentas.map(function(x,i){CC[x.id]=COL[i%COL.length];return '<option value="'+esc(x.id)+'">'+esc(x.nick)+'</option>'}).join('');$('ct').value=c;$('er').innerHTML=j.errores.length?'<div class="er">No pude leer: '+esc(j.errores.join(' | '))+'</div>':'';if(!sel())prim();var fo=document.activeElement&&/^(tx|tr|fe|co|dv|no|pc)$/.test(document.activeElement.id);if(fo){K()}else L();$('hs').textContent='Actualizado '+hora(j.ts*1000)}).catch(function(e){$('er').innerHTML='<div class="er">No pude traer los reclamos: '+esc(e.message)+'</div>'}).then(function(){b.disabled=false;b.textContent='Actualizar'})}
+function cargar(fresco){var b=$('act');b.disabled=true;b.textContent='Actualizando…';return fetch('/pf-reclamos'+(fresco?'?fresco=1':'')).then(function(x){return x.json()}).then(function(j){if(!j.ok)throw new Error(j.error);if(OCUP)return;R=j.items;H=j.hist||[];var c=$('ct').value;$('ct').innerHTML='<option value="">Todas las cuentas</option>'+j.cuentas.map(function(x,i){CC[x.id]=COL[i%COL.length];return '<option value="'+esc(x.id)+'">'+esc(x.nick)+'</option>'}).join('');$('ct').value=c;$('er').innerHTML=j.errores.length?'<div class="er">No pude leer: '+esc(j.errores.join(' | '))+'</div>':'';if(!sel())prim();var fo=document.activeElement&&/^(tx|tr|fe|co|dv|no|pc)$/.test(document.activeElement.id);if(fo){K()}else L();$('hs').textContent='Actualizado '+hora(j.ts*1000)}).catch(function(e){$('er').innerHTML='<div class="er">No pude traer los reclamos: '+esc(e.message)+'</div>'}).then(function(){b.disabled=false;b.textContent='Actualizar'})}
 cargar();setInterval(function(){if(!document.hidden)cargar()},120000);
 </script></body></html>"""
 
