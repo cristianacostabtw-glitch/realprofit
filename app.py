@@ -594,6 +594,7 @@ SECCIONES = {
     "facturacion": ("Facturacion", ["/pf-facturacion"]),
     "ads":         ("Subir ADS", ["/pf-ads-"]),
     "whatsapp":    ("WhatsApp", ["/wa"]),
+    "reclamos":    ("Reclamos", ["/pf-reclamos"]),
     "meli":        ("MercadoLibre", ["/meli"]),
     "stock":       ("Stock", ["/pf-stock"]),
 }
@@ -602,7 +603,7 @@ SECCIONES = {
 # aunque escriba la URL. Va aparte de SECCIONES a proposito: si estuviera solo "fuera de la lista"
 # el guardia las dejaria pasar (las rutas sin seccion se permiten, porque son el armazon de la app).
 SOLO_ADMIN = [
-    "/pf-surfeo", "/pf-reclamos",
+    "/pf-surfeo",
     "/pf-cps", "/impultienda/importar",
     "/pf-periodo", "/pf-ventas", "/pf-ordenes", "/pf-orden", "/pf-recompras", "/pf-marketing",
     "/pf-mp-", "/pf-opciones", "/pf-cfg", "/pf-diag", "/pf-debug-ordenes", "/pf-debug-meli", "/pf-botify",
@@ -8650,7 +8651,12 @@ def pf_reclamos_ui():
     if not _recl_yo():
         return Response("<h3 style='font-family:system-ui;color:#ccc;padding:40px'>Esta sección es solo del "
                         "administrador.</h3>", status=403)
-    r = Response(_RECL_HTML, mimetype="text/html")
+    h = _RECL_HTML
+    if _mi_rol() != "admin":
+        _wa = "whatsapp" in (session.get("secciones") or [])
+        h = h.replace('<button class="b" id="act"', ('<a class="b" href="/wa">WhatsApp</a>' if _wa else "")
+                      + '<a class="b" href="/logout">Cerrar sesión</a><button class="b" id="act"', 1)
+    r = Response(h, mimetype="text/html")
     r.headers["Cache-Control"] = "no-store"
     return r
 
@@ -28845,7 +28851,7 @@ def home():
         # Si TODO lo que tiene habilitado vive en una pagina propia, ni pisa el armazon del
         # dashboard: entra y va derecho a lo suyo (atencion al cliente -> /wa).
         _secs = [s for s in (session.get("secciones") or []) if s in SECCIONES]
-        _propias = {"whatsapp": "/wa", "meli": "/meli"}
+        _propias = {"whatsapp": "/wa", "meli": "/meli", "reclamos": "/pf-reclamos-ui"}
         _dest = [_propias[s] for s in _secs if s in _propias]
         if _secs and len(_dest) == len(_secs):
             return redirect(_dest[0])
@@ -38909,6 +38915,7 @@ _WA_PAGE = """<!doctype html>
  <button id="bBot" class="util" style="display:none" onclick="openBot()" title="Configurar el bot (respuestas automáticas)">&#9881;&#65039; Config bot</button>
  <button id="bTpl" class="util" style="display:none" onclick="openTpl()" title="Plantillas de WhatsApp aprobadas">&#128196; Plantillas</button>
  <button id="bCfg" class="util" style="display:none" onclick="doDisc()" title="Desconectar la API oficial de esta cuenta">Desconectar API</button>
+ <button id="bRecl" class="util" style="display:none" onclick="location.href='/pf-reclamos-ui'" title="Responder los reclamos">Reclamos</button>
  <button id="bBack" class="back" onclick="if(window.self!==window.top){window.parent.rpWa&&window.parent.rpWa(false)}else{location.href='/'}">&#8592; RealProfit</button>
  <button id="bSalir" class="back" onclick="location.href='/logout'" title="Cerrar la sesión">Cerrar sesión</button>
 </div>
@@ -38938,6 +38945,7 @@ function boot(){ get('/wa-estado').then(function(s){ EST=s;
   try{
    var _b=document.getElementById('bBack'), _x=document.getElementById('bSalir');
    if(_b && s && s.rol && s.rol!='admin') _b.style.display='none';
+   if(s && s.reclamos) document.getElementById('bRecl').style.display='';
    if(_x && s && s.quien) _x.title='Cerrar la sesión de '+s.quien;
   }catch(e){}
   renderApp(); if(s&&s.conectado){ unlock(); _chanPaint('api'); tplDesdeURL(); return; }
@@ -40846,6 +40854,7 @@ def wa_estado():
                     "phone_id": c.get("phone_id", ""), "waba_id": c.get("waba_id", ""),
                     "numero": c.get("numero", ""), "forward_url": c.get("forward_url", ""),
                     "rol": _mi_rol(), "quien": session.get("quien") or email,
+                    "reclamos": _mi_rol() != "admin" and "reclamos" in (session.get("secciones") or []),
                     "webhook_url": base + "/wa-webhook", "verify_token": c.get("verify_token", "")})
 
 
