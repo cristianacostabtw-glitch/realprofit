@@ -8646,6 +8646,15 @@ def pf_reclamos_accion():
     return jsonify({"ok": True, "confirmado": conf, "ya_estaba": esta})
 
 
+@app.get("/reclamos")
+@app.get("/wpp")
+def links_directos():
+    """Links para el equipo: sin sesion muestran el ingreso y despues abren esa pantalla, no el dashboard."""
+    if not _user_actual():
+        return Response(_LOGIN_PAGE, mimetype="text/html", headers={"Cache-Control": "no-store"})
+    return redirect("/wa" if request.path == "/wpp" else "/pf-reclamos-ui")
+
+
 @app.get("/pf-reclamos-ui")
 def pf_reclamos_ui():
     if not _recl_yo():
@@ -22238,7 +22247,7 @@ async function enviar(e){e.preventDefault();
  fd.append('password',document.getElementById('password').value);
  try{var r=await fetch('/'+(M==='login'?'login':'registro'),{method:'POST',body:fd});
   var j=await r.json();
-  if(j.ok){location.href='/';}else{err.textContent=j.msg||'Error';}
+  if(j.ok){location.href=['/reclamos','/wpp'].indexOf(location.pathname)>=0?location.pathname:'/';}else{err.textContent=j.msg||'Error';}
  }catch(x){err.textContent='Error de conexión';}
  return false;}
 </script></body></html>"""
