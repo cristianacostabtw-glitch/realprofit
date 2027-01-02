@@ -22645,9 +22645,9 @@ la direcci&oacute;n a mano, no entra.</div>
 
 <div class=card>
  <div class=row>
-  <div><label>Mail</label><input id=em type=email placeholder="empleado@gmail.com"></div>
+  <div><label>Mail</label><input id=em type=email autocomplete=off name=mail_empleado placeholder="empleado@gmail.com"></div>
   <div><label>Nombre (opcional)</label><input id=nom type=text placeholder="Leo"></div>
-  <div><label>Contrase&ntilde;a</label><input id=pw type=password placeholder="m&iacute;nimo 6"></div>
+  <div><label>Contrase&ntilde;a</label><input id=pw type=password autocomplete=new-password name=clave_empleado placeholder="m&iacute;nimo 6"></div>
  </div>
  <label>&iquest;A qu&eacute; entra?</label>
  <div class=secs id=secs></div>
@@ -22686,8 +22686,8 @@ function cargar(){
    var chips=(p.secciones||[]).map(function(c){var s=SECS.filter(function(x){return x.clave===c;})[0];return '<span class=chip>'+esc(s?s.label:c)+'</span>';}).join('');
    h+='<tr><td>'+esc(p.email)+'</td><td>'+esc(p.nombre||'&mdash;')+'</td><td>'+(chips||'<span style="color:#8493a8">sin accesos</span>')+'</td>'
      +'<td style="text-align:right;white-space:nowrap">'
-     +'<button class=gris style="padding:7px 12px;font-size:12px" onclick=\'editar("'+esc(p.email)+'","'+esc(p.nombre||'')+'",'+JSON.stringify(p.secciones||[])+')\'>Editar</button> '
-     +'<button class=rojo onclick=\'borrar("'+esc(p.email)+'")\'>Borrar</button></td></tr>';});
+     +'<button class=gris style="padding:7px 12px;font-size:12px" onclick=\\'editar("'+esc(p.email)+'","'+esc(p.nombre||'')+'",'+JSON.stringify(p.secciones||[])+')\\'>Editar</button> '
+     +'<button class=rojo onclick=\\'borrar("'+esc(p.email)+'")\\'>Borrar</button></td></tr>';});
   document.getElementById('tb').innerHTML=h||'<tr><td colspan=4 style="color:#8493a8">Todav&iacute;a no diste acceso a nadie.</td></tr>';
  }).catch(function(e){
   clearTimeout(corto);
